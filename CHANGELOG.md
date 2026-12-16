@@ -21,6 +21,8 @@
   pagination.
 - Add authenticated password changes with old-password verification,
   revocation of other sessions, and audit events.
+- Add active login-session listing, self-service revocation, and transactional
+  audit events for session revocations and logout.
 - Rate-limit account registration by trusted client address before password
   hashing, using shared expiring PostgreSQL throttle records.
 - Add pull-request and push validation with PostgreSQL-backed tests and

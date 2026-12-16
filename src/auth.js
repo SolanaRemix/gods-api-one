@@ -11,6 +11,7 @@ const PASSWORD_HASH_BYTES = 64;
 const PASSWORD_HASH_PREFIX = 'scrypt-v1';
 const PASSWORD_MIN_LENGTH = 12;
 const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 30;
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOGIN_WINDOW_SECONDS = 15 * 60;
 const LOGIN_LIMITS = { source: 120, sourceEmail: 5 };
 const REGISTRATION_SOURCE_LIMIT = 20;
@@ -337,12 +338,149 @@ export async function authenticate(pool, token) {
   return publicUser(user, memberships.rows);
 }
 
-export async function revokeSession(pool, token) {
-  const { rowCount } = await pool.query(
-    'UPDATE auth_sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL',
-    [tokenDigest(token)]
+async function lockSessionOwner(client, tokenHash) {
+  const { rows: sessionOwners } = await client.query(
+    `SELECT user_id
+     FROM auth_sessions
+     WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()`,
+    [tokenHash]
   );
-  if (rowCount === 0) throw new AuthError('unauthorized', 401);
+  if (!sessionOwners[0]) throw new AuthError('unauthorized', 401);
+
+  const userId = sessionOwners[0].user_id;
+  const { rows: users } = await client.query(
+    'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+    [userId]
+  );
+  if (!users[0]) throw new AuthError('unauthorized', 401);
+
+  const { rows: activeSessions } = await client.query(
+    `SELECT id
+     FROM auth_sessions
+     WHERE token_hash = $1 AND user_id = $2
+       AND revoked_at IS NULL AND expires_at > now()
+     FOR UPDATE`,
+    [tokenHash, userId]
+  );
+  if (!activeSessions[0]) throw new AuthError('unauthorized', 401);
+  return { userId, currentSessionId: activeSessions[0].id };
+}
+
+async function auditUserEvent(client, userId, action, resourceType, resourceId, requestId) {
+  const { rows: memberships } = await client.query(
+    'SELECT organization_id FROM organization_memberships WHERE user_id = $1',
+    [userId]
+  );
+  if (memberships.length === 0) {
+    await client.query(
+      `INSERT INTO audit_events (actor_user_id, action, resource_type, resource_id, request_id)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [userId, action, resourceType, resourceId, requestId]
+    );
+    return;
+  }
+
+  for (const { organization_id: organizationId } of memberships) {
+    await client.query(
+      `INSERT INTO audit_events
+         (organization_id, actor_user_id, action, resource_type, resource_id, request_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [organizationId, userId, action, resourceType, resourceId, requestId]
+    );
+  }
+}
+
+export async function listActiveSessions(pool, token) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { userId, currentSessionId } = await lockSessionOwner(client, tokenDigest(token));
+    const { rows } = await client.query(
+      `SELECT id, created_at AS "createdAt", expires_at AS "expiresAt",
+         (id = $2) AS "current"
+       FROM auth_sessions
+       WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+       ORDER BY created_at DESC, id`,
+      [userId, currentSessionId]
+    );
+    await client.query('COMMIT');
+    return rows;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function revokeUserSession(pool, token, sessionId, requestId) {
+  if (typeof sessionId !== 'string' || !SESSION_ID_PATTERN.test(sessionId)) {
+    throw new AuthError('invalid_request', 400);
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { userId } = await lockSessionOwner(client, tokenDigest(token));
+    const { rows: targetSessions } = await client.query(
+      `SELECT id
+       FROM auth_sessions
+       WHERE id = $1 AND user_id = $2
+         AND revoked_at IS NULL AND expires_at > now()
+       FOR UPDATE`,
+      [sessionId, userId]
+    );
+    if (!targetSessions[0]) throw new AuthError('not_found', 404);
+
+    await client.query(
+      `UPDATE auth_sessions
+       SET revoked_at = now()
+       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+      [sessionId, userId]
+    );
+    await auditUserEvent(
+      client,
+      userId,
+      'auth.session.revoke',
+      'session',
+      sessionId,
+      requestId
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function revokeSession(pool, token, requestId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { userId, currentSessionId } = await lockSessionOwner(client, tokenDigest(token));
+    await client.query(
+      `UPDATE auth_sessions
+       SET revoked_at = now()
+       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+      [currentSessionId, userId]
+    );
+    await auditUserEvent(
+      client,
+      userId,
+      'auth.logout',
+      'session',
+      currentSessionId,
+      requestId
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function changePassword(pool, token, { currentPassword, newPassword }, requestId) {
@@ -391,26 +529,14 @@ export async function changePassword(pool, token, { currentPassword, newPassword
       [users[0].id, tokenHash]
     );
 
-    const { rows: memberships } = await client.query(
-      'SELECT organization_id FROM organization_memberships WHERE user_id = $1',
-      [users[0].id]
+    await auditUserEvent(
+      client,
+      users[0].id,
+      'auth.password.change',
+      'user',
+      users[0].id,
+      requestId
     );
-    if (memberships.length === 0) {
-      await client.query(
-        `INSERT INTO audit_events (actor_user_id, action, resource_type, resource_id, request_id)
-         VALUES ($1, 'auth.password.change', 'user', $2, $3)`,
-        [users[0].id, users[0].id, requestId]
-      );
-    } else {
-      for (const { organization_id: organizationId } of memberships) {
-        await client.query(
-          `INSERT INTO audit_events
-             (organization_id, actor_user_id, action, resource_type, resource_id, request_id)
-           VALUES ($1, $2, 'auth.password.change', 'user', $3, $4)`,
-          [organizationId, users[0].id, users[0].id, requestId]
-        );
-      }
-    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

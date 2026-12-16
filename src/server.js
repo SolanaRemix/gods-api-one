@@ -9,9 +9,11 @@ import {
   AuthError,
   changePassword,
   extractBearerToken,
+  listActiveSessions,
   login,
   register,
-  revokeSession
+  revokeSession,
+  revokeUserSession
 } from './auth.js';
 import { createProject, deleteProject, listProjects } from './projects.js';
 import {
@@ -380,6 +382,43 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
       return;
     }
 
+    const sessionsRoute = /^\/v1\/auth\/sessions(?:\/([0-9a-f-]{36}))?$/i.exec(pathname);
+    if (sessionsRoute) {
+      const sessionId = sessionsRoute[1];
+      const method = sessionId ? 'DELETE' : 'GET';
+      if (request.method !== method) {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: method });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
+        return;
+      }
+      if (!pool) {
+        authUnavailable(response);
+        return;
+      }
+
+      try {
+        const token = extractBearerToken(request.headers.authorization);
+        if (method === 'GET') {
+          const sessions = await listActiveSessions(pool, token);
+          sendJson(response, 200, { sessions });
+          return;
+        }
+        await revokeUserSession(pool, token, sessionId, randomUUID());
+        response.writeHead(204, { 'cache-control': 'no-store' });
+        response.end();
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        sendJson(response, 500, { error: 'internal_error' });
+      }
+      return;
+    }
+
     const authRoute = AUTH_PATHS.get(pathname);
     if (authRoute) {
       const [method, action] = authRoute;
@@ -418,7 +457,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
 
         const token = extractBearerToken(request.headers.authorization);
         if (action === 'logout') {
-          await revokeSession(pool, token);
+          await revokeSession(pool, token, randomUUID());
           response.writeHead(204, { 'cache-control': 'no-store' });
           response.end();
           return;

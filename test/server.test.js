@@ -158,6 +158,23 @@ describe('GET /v1/health', () => {
     assert.deepEqual(await unavailable.json(), { error: 'gateway_unavailable' });
   });
 
+  it('requires the correct methods and a database for session management', async () => {
+    const wrongCollectionMethod = await fetch(`${baseUrl}/v1/auth/sessions`, {
+      method: 'POST'
+    });
+    assert.equal(wrongCollectionMethod.status, 405);
+    assert.equal(wrongCollectionMethod.headers.get('allow'), 'GET');
+
+    const unavailableList = await fetch(`${baseUrl}/v1/auth/sessions`);
+    assert.equal(unavailableList.status, 503);
+    assert.deepEqual(await unavailableList.json(), { error: 'authentication_unavailable' });
+
+    const sessionId = '123e4567-e89b-12d3-a456-426614174000';
+    const wrongItemMethod = await fetch(`${baseUrl}/v1/auth/sessions/${sessionId}`);
+    assert.equal(wrongItemMethod.status, 405);
+    assert.equal(wrongItemMethod.headers.get('allow'), 'DELETE');
+  });
+
   it('rejects gateway keys without the required invocation scope', async () => {
     const scopeServer = createApiServer({
       pool: {

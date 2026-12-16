@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { Pool } from 'pg';
 import { verifyProjectApiKey } from '../src/api-keys.js';
 import { migrate } from '../src/migrations.js';
@@ -16,13 +16,16 @@ describe('authentication API', { skip: !databaseUrl }, () => {
   before(async () => {
     pool = new Pool({ connectionString: databaseUrl, max: 4 });
     await migrate(pool);
-    await pool.query('DELETE FROM auth_login_throttles');
     server = createApiServer({ pool });
     await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(0, '127.0.0.1', resolve);
     });
     baseUrl = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  beforeEach(async () => {
+    await pool.query('DELETE FROM auth_login_throttles');
   });
 
   after(async () => {
@@ -63,7 +66,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.equal('password_hash' in payload.user, false);
 
     const stored = await pool.query(
-      'SELECT token_hash FROM auth_sessions WHERE user_id = $1',
+      'SELECT id, token_hash FROM auth_sessions WHERE user_id = $1',
       [payload.user.id]
     );
     assert.equal(stored.rows.length, 1);
@@ -87,6 +90,17 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       headers: { authorization: 'Bear' + 'er ' + payload.token }
     });
     assert.equal(revokedSession.status, 401);
+    const logoutAudit = await pool.query(
+      `SELECT action, resource_type, resource_id
+       FROM audit_events
+       WHERE organization_id = $1 AND action = 'auth.logout'`,
+      [payload.user.organizations[0].id]
+    );
+    assert.deepEqual(logoutAudit.rows, [{
+      action: 'auth.logout',
+      resource_type: 'session',
+      resource_id: stored.rows[0].id
+    }]);
   });
 
   it('authenticates case-insensitive email and returns generic credential errors', async () => {
@@ -125,6 +139,141 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     });
     assert.equal(unknown.status, 401);
     assert.deepEqual(await unknown.json(), { error: 'invalid_credentials' });
+  });
+
+  it('lists and revokes only the user’s active sessions and audits revocations', async () => {
+    const email = `sessions-${randomUUID()}@example.test`;
+    const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password: 'a sufficiently long password',
+        organizationName: 'Session Workspace'
+      })
+    });
+    const owner = await registration.json();
+    const auth = { authorization: 'Bear' + 'er ' + owner.token };
+    const secondLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'a sufficiently long password' })
+    });
+    const second = await secondLogin.json();
+    const outsiderRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `session-outsider-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Other Session Workspace'
+      })
+    });
+    const outsider = await outsiderRegistration.json();
+    const outsiderAuth = { authorization: 'Bear' + 'er ' + outsider.token };
+
+    const listSessions = (headers = auth) => fetch(`${baseUrl}/v1/auth/sessions`, { headers });
+    const listed = await listSessions();
+    assert.equal(listed.status, 200);
+    const { sessions } = await listed.json();
+    assert.equal(sessions.length, 2);
+    assert.equal(sessions.filter(({ current }) => current).length, 1);
+    assert.ok(sessions.every(({ id, createdAt, expiresAt }) =>
+      typeof id === 'string' && typeof createdAt === 'string' && typeof expiresAt === 'string'
+    ));
+    assert.ok(sessions.every((session) => !('token' in session) && !('token_hash' in session)));
+    const currentSession = sessions.find(({ current }) => current);
+    const otherSession = sessions.find(({ current }) => !current);
+
+    const outsiderList = await listSessions(outsiderAuth);
+    assert.equal(outsiderList.status, 200);
+    const outsiderSessions = (await outsiderList.json()).sessions;
+    assert.equal(outsiderSessions.length, 1);
+    assert.equal(outsiderSessions[0].current, true);
+
+    const crossAccountRevoke = await fetch(
+      `${baseUrl}/v1/auth/sessions/${otherSession.id}`,
+      { method: 'DELETE', headers: outsiderAuth }
+    );
+    assert.equal(crossAccountRevoke.status, 404);
+    assert.deepEqual(await crossAccountRevoke.json(), { error: 'not_found' });
+
+    const revokeOther = await fetch(`${baseUrl}/v1/auth/sessions/${otherSession.id}`, {
+      method: 'DELETE',
+      headers: auth
+    });
+    assert.equal(revokeOther.status, 204);
+    const revokedSessionAuth = { authorization: 'Bear' + 'er ' + second.token };
+    const revokedSessionMe = await fetch(`${baseUrl}/v1/auth/me`, {
+      headers: revokedSessionAuth
+    });
+    assert.equal(revokedSessionMe.status, 401);
+    const staleRevoke = await fetch(`${baseUrl}/v1/auth/sessions/${otherSession.id}`, {
+      method: 'DELETE',
+      headers: auth
+    });
+    assert.equal(staleRevoke.status, 404);
+
+    const audit = await pool.query(
+      `SELECT action, resource_type, resource_id
+       FROM audit_events
+       WHERE organization_id = $1 AND action = 'auth.session.revoke'`,
+      [owner.user.organizations[0].id]
+    );
+    assert.deepEqual(audit.rows, [{
+      action: 'auth.session.revoke',
+      resource_type: 'session',
+      resource_id: otherSession.id
+    }]);
+
+    const thirdLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'a sufficiently long password' })
+    });
+    const third = await thirdLogin.json();
+    const withThird = await listSessions();
+    const thirdSession = (await withThird.json()).sessions.find(({ current }) => !current);
+    await pool.query(
+      `UPDATE auth_sessions
+       SET created_at = now() - interval '1 hour',
+           expires_at = now() - interval '1 second'
+       WHERE id = $1`,
+      [thirdSession.id]
+    );
+    const excludesExpired = await listSessions();
+    assert.equal(excludesExpired.status, 200);
+    const unexpiredSessions = (await excludesExpired.json()).sessions;
+    assert.equal(unexpiredSessions.length, 1);
+    assert.equal(unexpiredSessions[0].id, currentSession.id);
+    assert.equal(unexpiredSessions.some(({ id }) => id === thirdSession.id), false);
+    assert.equal((await fetch(`${baseUrl}/v1/auth/me`, {
+      headers: { authorization: 'Bear' + 'er ' + third.token }
+    })).status, 401);
+
+    const selfRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `session-self-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Self Session Workspace'
+      })
+    });
+    const self = await selfRegistration.json();
+    const selfSessions = await fetch(`${baseUrl}/v1/auth/sessions`, {
+      headers: { authorization: 'Bear' + 'er ' + self.token }
+    });
+    const selfSessionId = (await selfSessions.json()).sessions[0].id;
+    const revokeCurrent = await fetch(`${baseUrl}/v1/auth/sessions/${selfSessionId}`, {
+      method: 'DELETE',
+      headers: { authorization: 'Bear' + 'er ' + self.token }
+    });
+    assert.equal(revokeCurrent.status, 204);
+    const currentAfterRevoke = await fetch(`${baseUrl}/v1/auth/me`, {
+      headers: { authorization: 'Bear' + 'er ' + self.token }
+    });
+    assert.equal(currentAfterRevoke.status, 401);
   });
 
   it('changes the authenticated password, preserves its session, revokes others, and audits it', async () => {

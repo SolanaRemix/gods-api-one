@@ -64,7 +64,21 @@ sessions return `401 unauthorized`.
 ### `POST /v1/auth/logout`
 
 Requires the same session authorization and revokes that session. Success
-returns HTTP 204.
+returns HTTP 204 and records an audit event.
+
+### `GET /v1/auth/sessions`
+
+Lists the authenticated user's active, unexpired sessions with each session's
+ID, creation and expiry times, and a `current` flag. Session tokens and token
+hashes are never returned.
+
+### `DELETE /v1/auth/sessions/{sessionId}`
+
+Revokes an active session belonging to the authenticated user and records an
+audit event for each organization membership. A user may revoke the current
+session; subsequent requests with that token will be unauthorized. Sessions
+that are expired, already revoked, or owned by another user return
+`404 not_found`.
 
 ## Projects
 

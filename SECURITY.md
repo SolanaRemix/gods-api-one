@@ -6,8 +6,11 @@
   stored or returned.
 - Sessions use 32-byte cryptographically random tokens. Only SHA-256 token
   digests are stored; sessions expire after 30 days and can be individually
-  revoked. Authenticated password changes verify the existing password, use a
-  fresh scrypt hash, revoke other active sessions, and audit the change.
+  revoked. Users can list their active sessions and revoke any of their own;
+  session lists never expose tokens or hashes, and revocation/logout
+  actions create organization-scoped audit events. Authenticated password
+  changes verify the existing password, use a fresh scrypt hash, revoke other
+  active sessions, and audit the change.
 - Login failures do not distinguish unknown accounts from incorrect
   passwords. PostgreSQL-backed login throttles allow 5 requests per 15 minutes
   for a source-address/email pair and 120 per 15 minutes per source address,
