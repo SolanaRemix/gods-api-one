@@ -82,6 +82,14 @@ Accepts JSON containing `organizationId` and `name`. `OWNER`, `ADMIN`, and
 forbidden`. Creation adds a `DEVELOPMENT` environment and a `project.create`
 audit event in the same transaction. Returns the new project with HTTP 201.
 
+### `DELETE /v1/projects/{projectId}`
+
+Requires an organization `OWNER` or `ADMIN` membership. Deletes the project and
+cascades its environments and project API keys. The `project.delete` audit event
+is committed in the same transaction and retained after deletion. Non-members
+and missing projects receive `404 not_found`; other organization members receive
+`403 forbidden`. Success returns HTTP 204.
+
 ## Organization audit events
 
 ### `GET /v1/organizations/{organizationId}/audit-events`

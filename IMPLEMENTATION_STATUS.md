@@ -11,7 +11,7 @@ integration or production deployment.
 | Identity and tenant schema | TESTED | `migrations/001_identity_tenant_core.sql`; constraints tested on temporary PostgreSQL 17 |
 | Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no production database configured |
 | Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout, authenticated password change, scrypt passwords, hashed revocable 30-day sessions, non-loopback transport guard, PostgreSQL-backed login and registration throttles; email workflows and API-wide abuse controls absent |
-| Organization/project RBAC | TESTED | `src/projects.js`; membership-checked reads, role-checked creation, default development environment, transactional audit event; PostgreSQL-backed tests |
+| Organization/project RBAC | TESTED | `src/projects.js`; membership-checked reads, role-checked create/delete, default development environment, transactional create/delete audit events, cascade deletion of project resources; PostgreSQL-backed tests |
 | Audit event retrieval | TESTED | `src/audit-events.js`; owner/admin-only organization-scoped reads with bounded cursor pagination and PostgreSQL-backed role/tenant tests |
 | Project environment management | TESTED | `src/environments.js`; member-only listing, owner/admin creation, audit, and deferred key-bound foreign key blocking environment deletion but preserving project cascades |
 | Project virtual API key lifecycle | TESTED | `src/api-keys.js`; project/environment/scope-bound one-time issuance, hash-only storage, metadata listing, expiry, revocation, last-used validation, audit; gateway consumption not integrated |
@@ -24,5 +24,5 @@ integration or production deployment.
 | CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; first run exposed a missing test database, now configured explicitly, but hosted verification awaits repository approval |
 | Hosting and production domains | PLANNED | No deployment configuration; domains unverified |
 
-No external integrations are marked `VERIFIED`. The health route must not be
-interpreted as dependency readiness or production availability.
+No external integrations are marked `VERIFIED`. The health route reports
+process liveness only; readiness is a separate PostgreSQL dependency probe.

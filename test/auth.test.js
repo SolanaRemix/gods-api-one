@@ -534,6 +534,113 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.deepEqual(await crossTenantList.json(), { error: 'not_found' });
   });
 
+  it('deletes projects for owners and admins while preserving audit and cascading project data', async () => {
+    const ownerRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `project-delete-owner-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Project Delete Owner'
+      })
+    });
+    const owner = await ownerRegistration.json();
+    const organizationId = owner.user.organizations[0].id;
+    const ownerAuth = { authorization: 'Bear' + 'er ' + owner.token };
+    const projectResponse = await fetch(`${baseUrl}/v1/projects`, {
+      method: 'POST',
+      headers: { ...ownerAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ organizationId, name: 'Delete me' })
+    });
+    const { project } = await projectResponse.json();
+    const wrongMethod = await fetch(`${baseUrl}/v1/projects/${project.id}`, {
+      method: 'GET',
+      headers: ownerAuth
+    });
+    assert.equal(wrongMethod.status, 405);
+    assert.equal(wrongMethod.headers.get('allow'), 'DELETE');
+
+    const keyResponse = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
+      method: 'POST',
+      headers: { ...ownerAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Delete cascade key' })
+    });
+    assert.equal(keyResponse.status, 201);
+    const key = (await keyResponse.json()).apiKey;
+
+    const viewerRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `project-delete-viewer-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Project Delete Viewer'
+      })
+    });
+    const viewer = await viewerRegistration.json();
+    await pool.query(
+      `INSERT INTO organization_memberships (organization_id, user_id, role)
+       VALUES ($1, $2, 'VIEWER')`,
+      [organizationId, viewer.user.id]
+    );
+    const viewerAuth = { authorization: 'Bear' + 'er ' + viewer.token };
+    const forbidden = await fetch(`${baseUrl}/v1/projects/${project.id}`, {
+      method: 'DELETE',
+      headers: viewerAuth
+    });
+    assert.equal(forbidden.status, 403);
+    assert.deepEqual(await forbidden.json(), { error: 'forbidden' });
+
+    const outsiderRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `project-delete-outsider-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Project Delete Outsider'
+      })
+    });
+    const outsider = await outsiderRegistration.json();
+    const notFound = await fetch(`${baseUrl}/v1/projects/${project.id}`, {
+      method: 'DELETE',
+      headers: { authorization: 'Bear' + 'er ' + outsider.token }
+    });
+    assert.equal(notFound.status, 404);
+    assert.deepEqual(await notFound.json(), { error: 'not_found' });
+
+    await pool.query(
+      `UPDATE organization_memberships SET role = 'ADMIN'
+       WHERE organization_id = $1 AND user_id = $2`,
+      [organizationId, viewer.user.id]
+    );
+    const adminDelete = await fetch(`${baseUrl}/v1/projects/${project.id}`, {
+      method: 'DELETE',
+      headers: viewerAuth
+    });
+    assert.equal(adminDelete.status, 204);
+    const repeatDelete = await fetch(`${baseUrl}/v1/projects/${project.id}`, {
+      method: 'DELETE',
+      headers: ownerAuth
+    });
+    assert.equal(repeatDelete.status, 404);
+    assert.deepEqual(await repeatDelete.json(), { error: 'not_found' });
+
+    const persisted = await pool.query(
+      `SELECT
+         (SELECT count(*) FROM projects WHERE id = $1) AS projects,
+         (SELECT count(*) FROM project_environments WHERE project_id = $1) AS environments,
+         (SELECT count(*) FROM project_api_keys WHERE id = $2) AS api_keys,
+         (SELECT count(*) FROM audit_events
+          WHERE organization_id = $3 AND action = 'project.delete'
+            AND resource_id = $1::text) AS deletion_events`,
+      [project.id, key.id, organizationId]
+    );
+    assert.equal(persisted.rows[0].projects, '0');
+    assert.equal(persisted.rows[0].environments, '0');
+    assert.equal(persisted.rows[0].api_keys, '0');
+    assert.equal(persisted.rows[0].deletion_events, '1');
+  });
+
   it('issues one-time project keys, lists metadata, and revokes keys with audit evidence', async () => {
     const registration = await fetch(`${baseUrl}/v1/auth/register`, {
       method: 'POST',

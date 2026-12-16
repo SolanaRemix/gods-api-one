@@ -13,7 +13,7 @@ import {
   register,
   revokeSession
 } from './auth.js';
-import { createProject, listProjects } from './projects.js';
+import { createProject, deleteProject, listProjects } from './projects.js';
 import {
   createProjectApiKey,
   extractApiKey,
@@ -132,6 +132,37 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
         service: 'gods-api-one',
         apiVersion: 'v1'
       });
+      return;
+    }
+
+    const projectRoute = /^\/v1\/projects\/([0-9a-f-]{36})$/i.exec(pathname);
+    if (projectRoute) {
+      if (request.method !== 'DELETE') {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'DELETE' });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
+        return;
+      }
+      if (!pool) {
+        authUnavailable(response);
+        return;
+      }
+
+      try {
+        const token = extractBearerToken(request.headers.authorization);
+        const user = await authenticate(pool, token);
+        await deleteProject(pool, user.id, projectRoute[1], randomUUID());
+        response.writeHead(204, { 'cache-control': 'no-store' });
+        response.end();
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        sendJson(response, 500, { error: 'internal_error' });
+      }
       return;
     }
 

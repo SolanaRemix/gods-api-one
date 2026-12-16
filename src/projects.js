@@ -2,6 +2,7 @@ import { AuthError } from './auth.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROJECT_CREATOR_ROLES = new Set(['OWNER', 'ADMIN', 'DEVELOPER']);
+const PROJECT_DELETER_ROLES = new Set(['OWNER', 'ADMIN']);
 
 function validateOrganizationId(organizationId) {
   if (typeof organizationId !== 'string' || !UUID_PATTERN.test(organizationId)) {
@@ -80,6 +81,48 @@ export async function createProject(pool, userId, { organizationId, name }, requ
     );
     await client.query('COMMIT');
     return project;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function deleteProject(pool, userId, projectId, requestId) {
+  if (typeof projectId !== 'string' || !UUID_PATTERN.test(projectId)) {
+    throw new AuthError('invalid_request', 400);
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: projectRows } = await client.query(
+      `SELECT p.organization_id, m.role
+       FROM projects p
+       JOIN organization_memberships m ON m.organization_id = p.organization_id
+       WHERE p.id = $1 AND m.user_id = $2
+       FOR UPDATE OF p, m`,
+      [projectId, userId]
+    );
+    const project = projectRows[0];
+    if (!project) throw new AuthError('not_found', 404);
+    if (!PROJECT_DELETER_ROLES.has(project.role)) {
+      throw new AuthError('forbidden', 403);
+    }
+
+    const deleted = await client.query(
+      'DELETE FROM projects WHERE id = $1 AND organization_id = $2 RETURNING id',
+      [projectId, project.organization_id]
+    );
+    if (deleted.rowCount !== 1) throw new AuthError('not_found', 404);
+
+    await client.query(
+      `INSERT INTO audit_events (organization_id, actor_user_id, action, resource_type, resource_id, request_id)
+       VALUES ($1, $2, 'project.delete', 'project', $3, $4)`,
+      [project.organization_id, userId, projectId, requestId]
+    );
+    await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
