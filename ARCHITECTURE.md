@@ -8,6 +8,9 @@ organization-scoped project routes. Authentication persists users and sessions
 through `src/auth.js`; project operations use the RBAC-aware domain service in
 `src/projects.js`. Database migrations are managed separately by
 `src/migrations.js`.
+`POST /v1/gateway/invoke` verifies the project API key and invocation scope,
+then returns an explicit not-configured response; there is no provider request
+forwarding or adapter implementation.
 
 Registration creates a user, an owner organization, and an opaque session in a
 single transaction. Passwords are hashed with Node.js `scrypt`; sessions are

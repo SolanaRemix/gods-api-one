@@ -144,6 +144,48 @@ describe('GET /v1/health', () => {
     assert.deepEqual(await response.json(), { error: 'method_not_allowed' });
   });
 
+  it('requires an invocation method and a configured database for the gateway boundary', async () => {
+    const wrongMethod = await fetch(`${baseUrl}/v1/gateway/invoke`);
+    assert.equal(wrongMethod.status, 405);
+    assert.equal(wrongMethod.headers.get('allow'), 'POST');
+
+    const unavailable = await fetch(`${baseUrl}/v1/gateway/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), { error: 'gateway_unavailable' });
+  });
+
+  it('rejects gateway keys without the required invocation scope', async () => {
+    const scopeServer = createApiServer({
+      pool: {
+        query: async () => ({ rows: [{ keyId: 'key-id', scopes: [] }] })
+      }
+    });
+    await new Promise((resolve, reject) => {
+      scopeServer.once('error', reject);
+      scopeServer.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${scopeServer.address().port}/v1/gateway/invoke`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bear' + 'er gods_' + 'a'.repeat(43),
+          'content-type': 'application/json'
+        },
+        body: '{}'
+      });
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { error: 'insufficient_scope' });
+    } finally {
+      await new Promise((resolve, reject) => {
+        scopeServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
   it('does not simulate authentication when no database is configured', async () => {
     const response = await fetch(`${baseUrl}/v1/auth/register`, {
       method: 'POST',

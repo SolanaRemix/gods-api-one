@@ -8,6 +8,8 @@
 - Add project/environment-scoped virtual API key issuance, metadata listing,
   permission scopes, expiry, revocation, hash-based validation, last-used
   tracking, and audit.
+- Add a project API-key and scope-gated gateway invocation boundary that
+  explicitly returns `provider_not_configured` without forwarding requests.
 - Add owner/admin project environment management and enforce foreign-key
   integrity for environment-bound API keys while preserving project deletion
   cascades.

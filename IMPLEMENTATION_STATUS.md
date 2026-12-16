@@ -14,9 +14,10 @@ integration or production deployment.
 | Organization/project RBAC | TESTED | `src/projects.js`; membership-checked reads, role-checked create/delete, default development environment, transactional create/delete audit events, cascade deletion of project resources; PostgreSQL-backed tests |
 | Audit event retrieval | TESTED | `src/audit-events.js`; owner/admin-only organization-scoped reads with bounded cursor pagination and PostgreSQL-backed role/tenant tests |
 | Project environment management | TESTED | `src/environments.js`; member-only listing, owner/admin creation, audit, and deferred key-bound foreign key blocking environment deletion but preserving project cascades |
-| Project virtual API key lifecycle | TESTED | `src/api-keys.js`; project/environment/scope-bound one-time issuance, hash-only storage, metadata listing, expiry, revocation, last-used validation, audit; gateway consumption not integrated |
+| Project virtual API key lifecycle | TESTED | `src/api-keys.js`; project/environment/scope-bound one-time issuance, hash-only storage, metadata listing, expiry, revocation, last-used validation, audit; invocation boundary consumes issued keys |
 | Provider credential vault | PLANNED | No provider secret storage or KMS envelope encryption |
-| AI gateway and provider adapters | PLANNED | No upstream provider integration |
+| Gateway invocation authorization boundary | TESTED | `POST /v1/gateway/invoke` verifies the project API key and `gateway:invoke` scope, then explicitly returns 501; PostgreSQL and HTTP tests pass, no forwarding attempted |
+| AI gateway and provider adapters | PLANNED | No upstream provider invocation, provider adapter, or credential vault; authorization boundary does not forward requests |
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |
 | Plugin registry | PLANNED | No plugin implementation |
 | Billing and usage | PLANNED | No billing, metering, or ledger |

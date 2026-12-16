@@ -16,7 +16,6 @@ import {
 import { createProject, deleteProject, listProjects } from './projects.js';
 import {
   createProjectApiKey,
-  extractApiKey,
   listProjectApiKeys,
   revokeProjectApiKey,
   verifyProjectApiKey

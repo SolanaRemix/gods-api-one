@@ -144,7 +144,23 @@ recorded as audit events. Repeated or out-of-project revocation returns 404.
 
 `verifyProjectApiKey` validates an issued token against the stored hash,
 rejects expired or revoked keys, returns its project, environment, and scopes,
-and updates `last_used_at`. The AI gateway does not yet consume virtual keys.
+and updates `last_used_at`.
+
+## Gateway invocation boundary
+
+### `POST /v1/gateway/invoke`
+
+Send a project API key using the standard `Authorization: Bearer` header. It
+must have the `gateway:invoke` scope, and the request body must be a JSON object.
+Invalid, expired, or revoked keys receive `401 invalid_api_key`; keys without
+the required scope receive `403 insufficient_scope`. A valid request currently
+returns `501 provider_not_configured`. This endpoint verifies authorization
+only: it does not forward the request, invoke a provider, or claim successful
+execution. Requests exceeding the JSON body limit receive `413
+request_too_large`; invalid JSON or content type receives the corresponding
+request validation error. An unconfigured database returns `503
+gateway_unavailable`; the route requires HTTPS outside loopback and accepts
+only `POST`.
 
 Request bodies are limited to 16 KiB. Unimplemented paths return 404.
 Unsupported methods return 405 with an `Allow` header. Errors do not expose

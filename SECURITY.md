@@ -30,6 +30,10 @@
   Keys are restricted to a project/environment and a constrained permission
   scope, support expiry and revocation, update last-used time on validation,
   and create audit events on issuance and revocation.
+- The gateway invocation route validates project API keys and requires the
+  `gateway:invoke` scope. Until provider adapters are configured, it returns an
+  explicit unavailable/not-implemented response and never forwards request data
+  or reports simulated success.
 - Authentication and project routes return unavailable when no PostgreSQL
   connection is configured; they do not simulate success.
 - The server binds to loopback by default. Authentication and project routes
@@ -47,9 +51,10 @@ termination, correct proxy header overwriting/trust, and production abuse
 controls are configured. The service has not received a production security
 audit.
 
-Encrypted provider credential vault, API-key authentication middleware for a
-gateway, provider integrations, and webhook verification are not implemented.
-Future secret-bearing operations must use envelope encryption and must not log
-secrets or include them in errors.
+Encrypted provider credential vault, provider integrations, actual gateway
+request forwarding, and webhook verification are not implemented. The current
+gateway route is only an API-key/scope authorization boundary and returns 501
+without forwarding. Future secret-bearing operations must use envelope
+encryption and must not log secrets or include them in errors.
 
 This document is not a security attestation.
