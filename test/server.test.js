@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { createApiServer, isSecureRequest } from '../src/server.js';
+import { createApiServer, getClientAddress, isSecureRequest } from '../src/server.js';
 
 describe('GET /v1/health', () => {
   let server;
@@ -61,6 +61,30 @@ describe('GET /v1/health', () => {
         ...request,
         headers: { 'x-forwarded-proto': 'http' }
       }, ['10.0.0.12']), false);
+    });
+
+    it('uses a single valid forwarded client address only from a trusted proxy', () => {
+      const request = {
+        socket: { remoteAddress: '10.0.0.2' },
+        headers: { 'x-forwarded-for': '198.51.100.8' }
+      };
+      assert.equal(getClientAddress(request), '10.0.0.2');
+      assert.equal(getClientAddress(request, ['10.0.0.2']), '198.51.100.8');
+      request.headers['x-forwarded-for'] = '198.51.100.8, 203.0.113.9';
+      assert.throws(
+        () => getClientAddress(request, ['10.0.0.2']),
+        { code: 'client_address_unavailable', status: 503 }
+      );
+      request.headers['x-forwarded-for'] = 'not-an-address';
+      assert.throws(
+        () => getClientAddress(request, ['10.0.0.2']),
+        { code: 'client_address_unavailable', status: 503 }
+      );
+      delete request.headers['x-forwarded-for'];
+      assert.throws(
+        () => getClientAddress(request, ['10.0.0.2']),
+        { code: 'client_address_unavailable', status: 503 }
+      );
     });
   });
 

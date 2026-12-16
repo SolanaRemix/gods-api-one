@@ -19,6 +19,8 @@ pair to an existing project environment, preventing dangling environment-bound
 keys. The fifth migration defers that constraint until transaction commit so
 individual referenced environments cannot be deleted while whole-project
 cascades still remove both dependent records.
+The sixth migration adds hashed, expiring login-throttle buckets and an indexed
+expiry column; throttles are shared across service instances using PostgreSQL.
 
 Run migrations against an explicitly provisioned PostgreSQL database by
 setting `DATABASE_URL` to its PostgreSQL connection URL and running:

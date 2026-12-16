@@ -8,8 +8,13 @@
   digests are stored; sessions expire after 30 days and can be individually
   revoked.
 - Login failures do not distinguish unknown accounts from incorrect
-  passwords. Request JSON is limited to 16 KiB, and error responses do not
-  include database diagnostics.
+  passwords. PostgreSQL-backed login throttles allow 5 requests per 15 minutes
+  for a source-address/email pair and 120 per 15 minutes per source address,
+  with bounded expiry cleanup. Client addresses from `X-Forwarded-For` are
+  used only for configured proxy peers and a single validated address; proxy
+  requests without that address are rejected rather than sharing a bucket.
+  Request JSON is limited to 16 KiB, and error responses do not include
+  database diagnostics.
 - Project reads require organization membership. Project creation requires the
   `OWNER`, `ADMIN`, or `DEVELOPER` role. Membership checks happen server-side;
   cross-tenant access is not authorized by caller-supplied IDs alone.
@@ -27,12 +32,14 @@
 
 ## Limitations before production
 
-Email verification, password recovery, account lockout, authentication and API
-rate limiting, trusted ingress configuration, and production database
-operations have not been implemented or verified. The HTTP server does not
-terminate TLS. Do not expose the service publicly until HTTPS termination,
-proxy trust, and appropriate rate limiting are configured. The service has not
-received a production security audit.
+Email verification, password recovery, API-wide rate limiting, trusted ingress
+configuration, and production database operations have not been implemented
+or verified. Login throttling is database-backed but has only local PostgreSQL
+test coverage; it is not a substitute for edge-level abuse controls. The HTTP
+server does not terminate TLS. Do not expose the service publicly until HTTPS
+termination, correct proxy header overwriting/trust, and production abuse
+controls are configured. The service has not received a production security
+audit.
 
 Encrypted provider credential vault, API-key authentication middleware for a
 gateway, provider integrations, and webhook verification are not implemented.

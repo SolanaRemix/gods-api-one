@@ -22,7 +22,10 @@ requests are rejected unless they arrive from an exact IP in
 `TRUSTED_PROXY_ADDRESSES` with the forwarded protocol set to HTTPS. A
 TLS-terminating proxy must overwrite the forwarded protocol header; do not list
 untrusted or client-controlled peers. `TRUSTED_PROXY_ADDRESSES` contains
-comma-separated exact addresses, not CIDR ranges.
+comma-separated exact addresses, not CIDR ranges. For login throttling, the
+proxy must also overwrite `X-Forwarded-For` with a single client IP; if it
+sends a chain or invalid value, login returns `503 client_address_unavailable`
+instead of grouping all clients under the proxy address.
 
 Before deploying, add and verify an appropriate production platform, health
 checks, TLS, least-privilege identity, secrets management, database/migrations,

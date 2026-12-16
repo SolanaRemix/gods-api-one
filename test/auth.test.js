@@ -122,6 +122,82 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.deepEqual(await unknown.json(), { error: 'invalid_credentials' });
   });
 
+  it('throttles repeated login attempts and resets the account/source window after success', async () => {
+    const email = `throttle-${randomUUID()}@example.test`;
+    const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password: 'a sufficiently long password',
+        organizationName: 'Throttle Workspace'
+      })
+    });
+    assert.equal(registration.status, 201);
+
+    const attempt = (password) => fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+
+    for (let index = 0; index < 4; index += 1) {
+      assert.equal((await attempt('incorrect long password')).status, 401);
+    }
+    assert.equal((await attempt('a sufficiently long password')).status, 200);
+
+    for (let index = 0; index < 5; index += 1) {
+      assert.equal((await attempt('incorrect long password')).status, 401);
+    }
+    const limited = await attempt('incorrect long password');
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: 'rate_limited' });
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+
+    const bucketHash = createHash('sha256')
+      .update(`source-email:127.0.0.1\0${email}`)
+      .digest();
+    await pool.query(
+      `UPDATE auth_login_throttles
+       SET window_started_at = now() - interval '16 minutes',
+           expires_at = now() - interval '1 second',
+           blocked_until = NULL
+       WHERE bucket_hash = $1`,
+      [bucketHash]
+    );
+    assert.equal((await attempt('incorrect long password')).status, 401);
+    const { rows } = await pool.query(
+      'SELECT attempts FROM auth_login_throttles WHERE bucket_hash = $1',
+      [bucketHash]
+    );
+    assert.equal(rows[0].attempts, 1);
+
+    const sourceHash = createHash('sha256').update('source:127.0.0.1').digest();
+    await pool.query(
+      `INSERT INTO auth_login_throttles
+         (bucket_hash, attempts, window_started_at, expires_at)
+       VALUES ($1, 119, now(), now() + interval '15 minutes')
+       ON CONFLICT (bucket_hash) DO UPDATE
+       SET attempts = 119, window_started_at = now(),
+           expires_at = now() + interval '15 minutes', blocked_until = NULL`,
+      [sourceHash]
+    );
+    const unknownEmail = `ip-throttle-${randomUUID()}@example.test`;
+    const firstAtLimit = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: unknownEmail, password: 'incorrect long password' })
+    });
+    assert.equal(firstAtLimit.status, 401);
+    const sourceLimited = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: unknownEmail, password: 'incorrect long password' })
+    });
+    assert.equal(sourceLimited.status, 429);
+    await pool.query('DELETE FROM auth_login_throttles WHERE bucket_hash = $1', [sourceHash]);
+  });
+
   it('validates input, request size, content type, and bearer-token format', async () => {
     const invalid = await fetch(`${baseUrl}/v1/auth/register`, {
       method: 'POST',

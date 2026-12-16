@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
@@ -30,6 +31,19 @@ const AUTH_PATHS = new Map([
 
 function normalizeAddress(address) {
   return address?.startsWith('::ffff:') ? address.slice(7) : address;
+}
+
+export function getClientAddress(request, trustedProxyAddresses = []) {
+  const peer = normalizeAddress(request.socket.remoteAddress) ?? 'unknown';
+  if (!trustedProxyAddresses.includes(peer)) return peer;
+
+  const forwardedAddresses = request.headers['x-forwarded-for']
+    ?.split(',')
+    .map((address) => normalizeAddress(address.trim()));
+  if (forwardedAddresses?.length === 1 && isIP(forwardedAddresses[0])) {
+    return forwardedAddresses[0];
+  }
+  throw new AuthError('client_address_unavailable', 503);
 }
 
 export function isSecureRequest(request, trustedProxyAddresses = []) {
@@ -260,7 +274,11 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           return;
         }
         if (action === 'login') {
-          const result = await login(pool, await readJsonBody(request));
+          const result = await login(
+            pool,
+            await readJsonBody(request),
+            getClientAddress(request, trustedProxyAddresses)
+          );
           sendJson(response, 200, result);
           return;
         }
@@ -276,7 +294,12 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
         sendJson(response, 200, { user: await authenticate(pool, token) });
       } catch (error) {
         if (error instanceof AuthError) {
-          sendJson(response, error.status, { error: error.code });
+          sendJson(
+            response,
+            error.status,
+            { error: error.code },
+            error.retryAfterSeconds ? { 'retry-after': String(error.retryAfterSeconds) } : {}
+          );
           return;
         }
         if (error.code === '23505' || error.code?.startsWith('08')) {

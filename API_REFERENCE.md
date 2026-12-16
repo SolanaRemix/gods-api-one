@@ -31,6 +31,11 @@ Possible errors: `400 invalid_request`, `409 email_already_registered`,
 Accepts JSON containing `email` and `password`, normalizes email, and returns a
 new session on success. Invalid credentials return `401 invalid_credentials`
 without distinguishing unknown accounts.
+Login attempts are limited to 5 per 15 minutes for a client-address/email pair
+and 120 per 15 minutes per client address. A throttled request returns
+`429 rate_limited` and a `Retry-After` header. Successful login resets the
+pair-specific counter. Login through a trusted proxy without one validated
+forwarded client address returns `503 client_address_unavailable`.
 
 ### `GET /v1/auth/me`
 
