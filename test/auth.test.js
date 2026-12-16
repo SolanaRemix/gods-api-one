@@ -27,6 +27,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
   beforeEach(async () => {
     await pool.query('DELETE FROM auth_login_throttles');
     await pool.query('DELETE FROM gateway_invocation_rate_limits');
+    await pool.query('DELETE FROM api_request_rate_limits');
   });
 
   after(async () => {
@@ -949,6 +950,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       headers: { 'content-type': 'application/json' },
       body: '{}'
     });
+
     const limited = await request();
     assert.equal(limited.status, 429);
     assert.deepEqual(await limited.json(), { error: 'rate_limited' });
@@ -965,6 +967,39 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     const afterExpiry = await request();
     assert.equal(afterExpiry.status, 401);
     assert.deepEqual(await afterExpiry.json(), { error: 'invalid_api_key' });
+  });
+
+  it('shares an API request limit across data routes without counting health checks', async () => {
+    const limitedServer = createApiServer({ pool, apiRequestLimit: 1 });
+    await new Promise((resolve, reject) => {
+      limitedServer.once('error', reject);
+      limitedServer.listen(0, '127.0.0.1', resolve);
+    });
+    const limitedBaseUrl = `http://127.0.0.1:${limitedServer.address().port}`;
+
+    try {
+      const health = await fetch(`${limitedBaseUrl}/v1/health`);
+      assert.equal(health.status, 200);
+
+      const firstRequest = await fetch(`${limitedBaseUrl}/v1/auth/me`);
+      assert.equal(firstRequest.status, 401);
+
+      const blockedRequest = await fetch(`${limitedBaseUrl}/v1/projects`);
+      assert.equal(blockedRequest.status, 429);
+      assert.deepEqual(await blockedRequest.json(), { error: 'rate_limited' });
+      assert.ok(Number(blockedRequest.headers.get('retry-after')) > 0);
+
+      const { rows } = await pool.query(
+        'SELECT bucket_hash, attempts FROM api_request_rate_limits'
+      );
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].bucket_hash.length, 32);
+      assert.equal(rows[0].attempts, 2);
+    } finally {
+      await new Promise((resolve, reject) => {
+        limitedServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
   });
 
   it('lists only organization audit events for owners/admins with bounded cursor pagination', async () => {

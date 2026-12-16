@@ -30,6 +30,16 @@ a readiness query within two seconds. If the database is unconfigured or unavail
 HTTP 503 with `{ "status": "not_ready", "error": "dependency_unavailable" }`
 without exposing database diagnostics. Other methods return 405.
 
+## Shared API request limit
+
+Implemented authentication, project, environment, key, audit, and gateway data
+routes share a PostgreSQL-backed limit of 600 requests per source address per
+15-minute window. Health and readiness probes are exempt. Exceeding the limit
+returns `429 rate_limited` and `Retry-After`; the bucket stores a SHA-256 digest
+of the source address. Registration, login, and gateway invocation also have
+their documented, stricter route-specific limits. Source addresses behind a
+trusted proxy are accepted only from one validated forwarded address.
+
 ## Authentication
 
 Authentication requires PostgreSQL. Without `DATABASE_URL`, auth and project

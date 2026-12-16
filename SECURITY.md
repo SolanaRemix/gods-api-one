@@ -20,6 +20,9 @@
 - Registration is limited to 20 attempts per source address per 15 minutes
   before password hashing; registration and login share PostgreSQL-backed
   hashed throttle storage.
+  Implemented authentication, project, environment, key, audit, and gateway
+  data routes additionally share a 600-per-15-minute source-address limit
+  backed by hashed PostgreSQL buckets; health and readiness probes are exempt.
   Gateway invocation attempts are limited to 120 per source address per
   15 minutes using separate PostgreSQL-backed hashed buckets. The limit is
   applied before API-key validation, so invalid requests are bounded as well.
@@ -50,9 +53,9 @@
 
 ## Limitations before production
 
-Email verification, password recovery, a comprehensive API-wide rate-limit
-policy, trusted ingress configuration, and production database operations have
-not been implemented or verified. Login and gateway throttling are
+Email verification, password recovery, tenant/plan-specific quotas,
+trusted ingress configuration, and production database operations have not
+been implemented or verified. API, login, and gateway throttling are
 database-backed but have only local PostgreSQL test coverage; they are not a
 substitute for edge-level abuse controls. The HTTP server does not terminate
 TLS. Do not expose the service publicly until HTTPS

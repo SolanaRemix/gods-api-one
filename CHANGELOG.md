@@ -18,6 +18,8 @@
   failures across authentication and tenant data routes.
 - Limit gateway invocation attempts to 120 per client address per 15 minutes
   with shared PostgreSQL-backed buckets and `Retry-After` responses.
+- Add a shared PostgreSQL-backed 600-per-15-minute source-address request limit
+  for implemented data routes, excluding health and readiness probes.
 - Add owner/admin project environment management and enforce foreign-key
   integrity for environment-bound API keys while preserving project deletion
   cascades.

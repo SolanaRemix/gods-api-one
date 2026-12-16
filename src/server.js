@@ -24,6 +24,7 @@ import {
 } from './api-keys.js';
 import { createProjectEnvironment, listProjectEnvironments } from './environments.js';
 import { listOrganizationAuditEvents } from './audit-events.js';
+import { API_REQUEST_LIMIT, checkApiRequestRateLimit } from './api-rate-limit.js';
 import { checkGatewayRateLimit } from './gateway-rate-limit.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -133,7 +134,57 @@ function sendDatabaseUnavailable(response, error, errorCode = 'authentication_un
   return true;
 }
 
-export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}) {
+function isRateLimitedApiRoute(pathname) {
+  return pathname === '/v1/gateway/invoke' ||
+    AUTH_PATHS.has(pathname) ||
+    pathname === '/v1/auth/sessions' ||
+    /^\/v1\/auth\/sessions\/[0-9a-f-]{36}$/i.test(pathname) ||
+    pathname === '/v1/projects' ||
+    /^\/v1\/projects\/[0-9a-f-]{36}$/i.test(pathname) ||
+    /^\/v1\/projects\/[0-9a-f-]{36}\/(?:api-keys(?:\/[0-9a-f-]{36})?|environments)$/i
+      .test(pathname) ||
+    /^\/v1\/organizations\/[0-9a-f-]{36}\/audit-events$/i.test(pathname);
+}
+
+async function enforceApiRequestLimit(
+  pool,
+  request,
+  response,
+  trustedProxyAddresses,
+  requestLimit,
+  errorCode
+) {
+  try {
+    const clientAddress = getClientAddress(request, trustedProxyAddresses);
+    const retryAfterSeconds = await checkApiRequestRateLimit(pool, clientAddress, requestLimit);
+    if (retryAfterSeconds) {
+      sendJson(
+        response,
+        429,
+        { error: 'rate_limited' },
+        { 'retry-after': String(retryAfterSeconds) }
+      );
+      return true;
+    }
+    return false;
+  } catch (error) {
+    if (error instanceof AuthError) {
+      sendJson(response, error.status, { error: error.code });
+    } else if (!sendDatabaseUnavailable(response, error, errorCode)) {
+      sendJson(response, 500, { error: 'internal_error' });
+    }
+    return true;
+  }
+}
+
+export function createApiServer({
+  pool = null,
+  trustedProxyAddresses = [],
+  apiRequestLimit = API_REQUEST_LIMIT
+} = {}) {
+  if (!Number.isInteger(apiRequestLimit) || apiRequestLimit < 1) {
+    throw new TypeError('apiRequestLimit must be a positive integer');
+  }
   return createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? '/', 'http://localhost');
     const pathname = requestUrl.pathname;
@@ -163,6 +214,21 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
         apiVersion: 'v1'
       });
       return;
+    }
+
+    if (pool && isRateLimitedApiRoute(pathname) &&
+        isSecureRequest(request, trustedProxyAddresses)) {
+      const errorCode = pathname === '/v1/gateway/invoke'
+        ? 'gateway_unavailable'
+        : 'authentication_unavailable';
+      if (await enforceApiRequestLimit(
+        pool,
+        request,
+        response,
+        trustedProxyAddresses,
+        apiRequestLimit,
+        errorCode
+      )) return;
     }
 
     if (pathname === '/v1/gateway/invoke') {

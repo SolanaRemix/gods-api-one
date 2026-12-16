@@ -34,7 +34,8 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       '004_api_key_environment_fk.sql',
       '005_deferred_api_key_environment_fk.sql',
       '006_auth_login_throttles.sql',
-      '007_gateway_invocation_rate_limits.sql'
+      '007_gateway_invocation_rate_limits.sql',
+      '008_api_request_rate_limits.sql'
     ]);
     assert.match(rows[0].checksum, /^[a-f0-9]{64}$/);
   });
@@ -69,6 +70,10 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       await copyFile(
         new URL('../migrations/007_gateway_invocation_rate_limits.sql', import.meta.url),
         join(directory, '007_gateway_invocation_rate_limits.sql')
+      );
+      await copyFile(
+        new URL('../migrations/008_api_request_rate_limits.sql', import.meta.url),
+        join(directory, '008_api_request_rate_limits.sql')
       );
       const changedSql = await readFile(join(directory, migrationName), 'utf8');
       await writeFile(join(directory, migrationName), `${changedSql}\n-- changed\n`);
