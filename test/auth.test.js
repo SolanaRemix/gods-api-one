@@ -995,6 +995,19 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       assert.equal(rows.length, 1);
       assert.equal(rows[0].bucket_hash.length, 32);
       assert.equal(rows[0].attempts, 2);
+
+      await pool.query(
+        `UPDATE api_request_rate_limits
+         SET window_started_at = now() - interval '16 minutes',
+             expires_at = now() - interval '1 second',
+             blocked_until = NULL`
+      );
+      const afterExpiry = await fetch(`${limitedBaseUrl}/v1/projects`);
+      assert.equal(afterExpiry.status, 401);
+      const reset = await pool.query(
+        'SELECT attempts FROM api_request_rate_limits'
+      );
+      assert.deepEqual(reset.rows, [{ attempts: 1 }]);
     } finally {
       await new Promise((resolve, reject) => {
         limitedServer.close((error) => error ? reject(error) : resolve());

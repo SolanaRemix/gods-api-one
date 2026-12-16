@@ -25,7 +25,7 @@ integration or production deployment.
 | Billing and usage | PLANNED | No billing, metering, or ledger |
 | Node.js client SDK | TESTED | `sdk/node/client.js`; wraps implemented `/v1` routes, enforces HTTPS except loopback, keeps session token in memory, and normalizes API errors; local transport tests pass; not published |
 | Dashboard and documentation portal | PLANNED | No frontend or hosted documentation portal |
-| CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; hosted run `49791406510` for `d6abb28` concluded `action_required` with zero jobs, so current hosted verification awaits repository approval |
+| CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; hosted run `49792558637` for `ddb79f5` concluded `action_required` with zero jobs, so hosted verification awaits repository approval |
 | Hosting and production domains | PLANNED | No deployment configuration; domains unverified |
 
 No external integrations are marked `VERIFIED`. The health route reports
