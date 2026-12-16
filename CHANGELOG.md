@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded
+  migration runner, verified against temporary PostgreSQL 17.
 - Initialize a dependency-free Node.js service with a tested process health
   endpoint.
 - Add truthful baseline architecture, security, database, API, plugin,

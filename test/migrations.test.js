@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
 import { migrate } from '../src/migrations.js';
@@ -27,9 +31,28 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
     assert.match(rows[0].checksum, /^[a-f0-9]{64}$/);
   });
 
+  it('refuses to rerun an edited migration after it was applied', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'gods-api-migrations-'));
+    const migrationName = '001_identity_tenant_core.sql';
+
+    try {
+      const source = new URL(`../migrations/${migrationName}`, import.meta.url);
+      await copyFile(source, join(directory, migrationName));
+      const changedSql = await readFile(join(directory, migrationName), 'utf8');
+      await writeFile(join(directory, migrationName), `${changedSql}\n-- changed\n`);
+
+      await assert.rejects(
+        migrate(pool, { directory }),
+        new RegExp(`Applied migration ${migrationName} has changed`)
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('enforces unique user identities and known membership roles', async () => {
-    const userId = crypto.randomUUID();
-    const organizationId = crypto.randomUUID();
+    const userId = randomUUID();
+    const organizationId = randomUUID();
 
     await pool.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [
       userId, `${userId}@example.test`, 'test-only-password-hash'
@@ -59,10 +82,10 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
   });
 
   it('prevents assigning a project environment to another organization', async () => {
-    const userId = crypto.randomUUID();
-    const firstOrganizationId = crypto.randomUUID();
-    const secondOrganizationId = crypto.randomUUID();
-    const projectId = crypto.randomUUID();
+    const userId = randomUUID();
+    const firstOrganizationId = randomUUID();
+    const secondOrganizationId = randomUUID();
+    const projectId = randomUUID();
 
     await pool.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [
       userId, `${userId}@example.test`, 'test-only-password-hash'
@@ -90,7 +113,7 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
   });
 
   it('requires stored session tokens to be hashed with SHA-256 length', async () => {
-    const userId = crypto.randomUUID();
+    const userId = randomUUID();
 
     await pool.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [
       userId, `${userId}@example.test`, 'test-only-password-hash'
@@ -105,7 +128,7 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
     );
     await pool.query(
       'INSERT INTO auth_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval \'1 hour\')',
-      [userId, Buffer.alloc(32, 1)]
+      [userId, randomBytes(32)]
     );
   });
 });
