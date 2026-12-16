@@ -20,7 +20,7 @@ integration or production deployment.
 | Plugin registry | PLANNED | No plugin implementation |
 | Billing and usage | PLANNED | No billing, metering, or ledger |
 | Dashboard, SDKs, and documentation portal | PLANNED | No frontend or SDKs |
-| CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; external run not yet observed |
+| CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; first run exposed a missing test database, now configured explicitly, but hosted verification awaits repository approval |
 | Hosting and production domains | PLANNED | No deployment configuration; domains unverified |
 
 No external integrations are marked `VERIFIED`. The health route must not be
