@@ -8,6 +8,8 @@
 - Add project/environment-scoped virtual API key issuance, metadata listing,
   permission scopes, expiry, revocation, hash-based validation, last-used
   tracking, and audit.
+- Add owner/admin project environment management and enforce foreign-key
+  integrity for environment-bound API keys.
 - Bind the API to loopback by default and require explicitly trusted
   TLS-terminating proxies for non-loopback authentication and project traffic.
 - Add pull-request and push validation with PostgreSQL-backed tests and

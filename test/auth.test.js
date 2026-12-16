@@ -288,18 +288,24 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       body: JSON.stringify({ organizationId, name: 'Keyed project' })
     });
     const { project } = await projectResponse.json();
+    const staging = await fetch(`${baseUrl}/v1/projects/${project.id}/environments`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ environment: 'STAGING' })
+    });
+    assert.equal(staging.status, 201);
 
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const issued = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
       method: 'POST',
       headers: { ...auth, 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Development key', expiresAt })
+      body: JSON.stringify({ name: 'Staging key', environment: 'STAGING', expiresAt })
     });
     assert.equal(issued.status, 201);
     const { apiKey } = await issued.json();
     assert.match(apiKey.token, /^gods_[A-Za-z0-9_-]{43}$/);
-    assert.equal(apiKey.environment, 'DEVELOPMENT');
-    assert.equal(apiKey.name, 'Development key');
+    assert.equal(apiKey.environment, 'STAGING');
+    assert.equal(apiKey.name, 'Staging key');
     assert.deepEqual(apiKey.scopes, ['gateway:invoke']);
     assert.equal(typeof apiKey.id, 'string');
 
@@ -346,6 +352,14 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     );
     assert.ok(usage.rows[0].last_used_at);
 
+    await assert.rejects(
+      pool.query(
+        'DELETE FROM project_environments WHERE project_id = $1 AND environment = $2',
+        [project.id, 'STAGING']
+      ),
+      { code: '23503' }
+    );
+
     await pool.query(
       'UPDATE project_api_keys SET expires_at = now() - interval \'1 second\' WHERE id = $1',
       [apiKey.id]
@@ -367,7 +381,91 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       'api_key.create',
       'api_key.revoke'
     ]);
-    assert.equal(await verifyProjectApiKey(pool, apiKey.token), null);
+    assert.equal(await verifyProjectApiKey(pool, apiKeyAuthorization), null);
+  });
+
+  it('limits environment management to organization owners and admins', async () => {
+      const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: `environment-owner-${randomUUID()}@example.test`,
+          password: 'a sufficiently long password',
+          organizationName: 'Environment Workspace'
+        })
+      });
+      const owner = await registration.json();
+      const organizationId = owner.user.organizations[0].id;
+      const ownerAuth = { authorization: 'Bear' + 'er ' + owner.token };
+      const projectResponse = await fetch(`${baseUrl}/v1/projects`, {
+        method: 'POST',
+        headers: { ...ownerAuth, 'content-type': 'application/json' },
+        body: JSON.stringify({ organizationId, name: 'Environment project' })
+      });
+      const { project } = await projectResponse.json();
+
+      const initial = await fetch(`${baseUrl}/v1/projects/${project.id}/environments`, {
+        headers: ownerAuth
+      });
+      assert.equal(initial.status, 200);
+      assert.deepEqual((await initial.json()).environments.map(({ environment }) => environment), [
+        'DEVELOPMENT'
+      ]);
+
+      const created = await fetch(`${baseUrl}/v1/projects/${project.id}/environments`, {
+        method: 'POST',
+        headers: { ...ownerAuth, 'content-type': 'application/json' },
+        body: JSON.stringify({ environment: 'STAGING' })
+      });
+      assert.equal(created.status, 201);
+
+      const duplicate = await fetch(`${baseUrl}/v1/projects/${project.id}/environments`, {
+        method: 'POST',
+        headers: { ...ownerAuth, 'content-type': 'application/json' },
+        body: JSON.stringify({ environment: 'STAGING' })
+      });
+      assert.equal(duplicate.status, 409);
+
+      const viewerRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: `environment-viewer-${randomUUID()}@example.test`,
+          password: 'a sufficiently long password',
+          organizationName: 'Environment Viewer'
+        })
+      });
+      const viewer = await viewerRegistration.json();
+      await pool.query(
+        `INSERT INTO organization_memberships (organization_id, user_id, role)
+         VALUES ($1, $2, 'VIEWER')`,
+        [organizationId, viewer.user.id]
+      );
+      const viewerAuth = { authorization: 'Bear' + 'er ' + viewer.token };
+      const viewerList = await fetch(`${baseUrl}/v1/projects/${project.id}/environments`, {
+        headers: viewerAuth
+      });
+      assert.equal(viewerList.status, 200);
+      assert.deepEqual((await viewerList.json()).environments.map(({ environment }) => environment), [
+        'DEVELOPMENT',
+        'STAGING'
+      ]);
+
+      const viewerCreate = await fetch(`${baseUrl}/v1/projects/${project.id}/environments`, {
+        method: 'POST',
+        headers: { ...viewerAuth, 'content-type': 'application/json' },
+        body: JSON.stringify({ environment: 'PRODUCTION' })
+      });
+      assert.equal(viewerCreate.status, 403);
+      assert.deepEqual(await viewerCreate.json(), { error: 'forbidden' });
+
+      const audit = await pool.query(
+        `SELECT details FROM audit_events
+         WHERE resource_type = 'project' AND action = 'project.environment.create'
+           AND resource_id = $1`,
+        [project.id]
+      );
+      assert.deepEqual(audit.rows.map(({ details }) => details), [{ environment: 'STAGING' }]);
   });
 
   it('denies project-key management across organization boundaries', async () => {
@@ -405,7 +503,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     const invalidEnvironment = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
       method: 'POST',
       headers: { ...ownerAuth, 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Unavailable staging key', environment: 'STAGING' })
+      body: JSON.stringify({ name: 'Unavailable production key', environment: 'PRODUCTION' })
     });
     assert.equal(invalidEnvironment.status, 409);
     assert.deepEqual(await invalidEnvironment.json(), { error: 'invalid_environment' });

@@ -60,12 +60,25 @@ Accepts JSON containing `organizationId` and `name`. `OWNER`, `ADMIN`, and
 forbidden`. Creation adds a `DEVELOPMENT` environment and a `project.create`
 audit event in the same transaction. Returns the new project with HTTP 201.
 
+## Project environments
+
+### `GET /v1/projects/{projectId}/environments`
+
+Lists the authenticated member's project environments.
+
+### `POST /v1/projects/{projectId}/environments`
+
+Accepts JSON `{ "environment": "STAGING" }` or
+`{ "environment": "PRODUCTION" }`. Only `OWNER` and `ADMIN` members may add
+environments. Each project starts with `DEVELOPMENT`; duplicate environments
+return `409 environment_exists`. Successful additions are audited. Environments
+cannot be removed while project API keys refer to them.
+
 ## Project API keys
 
-These management routes require an authenticated user session and the same
-project membership roles as project creation (`OWNER`, `ADMIN`, or `DEVELOPER`).
-Keys are separate from user sessions and are scoped to one project and
-environment.
+These management routes require an authenticated user session and one of the
+project membership roles `OWNER`, `ADMIN`, or `DEVELOPER`. Keys are separate
+from user sessions and are scoped to one project and environment.
 
 ### `POST /v1/projects/{projectId}/api-keys`
 

@@ -14,6 +14,9 @@ restriction, hash-only token storage, display prefix, expiry/revocation state,
 creator attribution, and last-used timestamp.
 The third migration, `migrations/003_api_key_scopes.sql`, adds nonempty,
 constrained permission scopes.
+The fourth migration adds a foreign key from each API key's project/environment
+pair to an existing project environment, preventing dangling environment-bound
+keys.
 
 Run migrations against an explicitly provisioned PostgreSQL database by
 setting `DATABASE_URL` to its PostgreSQL connection URL and running:

@@ -30,7 +30,8 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
     assert.deepEqual(rows.map(({ name }) => name), [
       '001_identity_tenant_core.sql',
       '002_project_api_keys.sql',
-      '003_api_key_scopes.sql'
+      '003_api_key_scopes.sql',
+      '004_api_key_environment_fk.sql'
     ]);
     assert.match(rows[0].checksum, /^[a-f0-9]{64}$/);
   });
@@ -49,6 +50,10 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       await copyFile(
         new URL('../migrations/003_api_key_scopes.sql', import.meta.url),
         join(directory, '003_api_key_scopes.sql')
+      );
+      await copyFile(
+        new URL('../migrations/004_api_key_environment_fk.sql', import.meta.url),
+        join(directory, '004_api_key_environment_fk.sql')
       );
       const changedSql = await readFile(join(directory, migrationName), 'utf8');
       await writeFile(join(directory, migrationName), `${changedSql}\n-- changed\n`);
