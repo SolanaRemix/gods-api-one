@@ -19,6 +19,8 @@
   pagination.
 - Add authenticated password changes with old-password verification,
   revocation of other sessions, and audit events.
+- Rate-limit account registration by trusted client address before password
+  hashing, using shared expiring PostgreSQL throttle records.
 - Add pull-request and push validation with PostgreSQL-backed tests and
   dependency auditing.
 - Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded

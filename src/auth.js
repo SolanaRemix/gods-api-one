@@ -13,6 +13,7 @@ const PASSWORD_MIN_LENGTH = 12;
 const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 30;
 const LOGIN_WINDOW_SECONDS = 15 * 60;
 const LOGIN_LIMITS = { source: 120, sourceEmail: 5 };
+const REGISTRATION_SOURCE_LIMIT = 20;
 const EXPIRED_THROTTLE_CLEANUP_BATCH = 100;
 
 function normalizeEmail(email) {
@@ -182,6 +183,32 @@ async function checkLoginRateLimit(pool, email, clientAddress) {
   }
 }
 
+async function checkRegistrationRateLimit(pool, clientAddress) {
+  const bucketHash = loginBucketHash(`registration:${clientAddress}`);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `DELETE FROM auth_login_throttles
+       WHERE bucket_hash IN (
+         SELECT bucket_hash FROM auth_login_throttles
+         WHERE expires_at <= now()
+         ORDER BY expires_at
+         LIMIT $1
+       )`,
+      [EXPIRED_THROTTLE_CLEANUP_BATCH]
+    );
+    const source = await incrementLoginBucket(client, bucketHash, REGISTRATION_SOURCE_LIMIT);
+    await client.query('COMMIT');
+    return source.retryAfterSeconds || null;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function createSession(client, userId) {
   const token = randomBytes(32).toString('base64url');
   const tokenHash = tokenDigest(token);
@@ -194,7 +221,7 @@ async function createSession(client, userId) {
   return { token, expiresAt: rows[0].expires_at };
 }
 
-export async function register(pool, { email, password, organizationName }) {
+export async function register(pool, { email, password, organizationName }, clientAddress = 'unknown') {
   validateCredentials(email, password);
   const cleanOrganizationName = typeof organizationName === 'string'
     ? organizationName.trim()
@@ -204,6 +231,8 @@ export async function register(pool, { email, password, organizationName }) {
   }
 
   const normalizedEmail = normalizeEmail(email);
+  const retryAfterSeconds = await checkRegistrationRateLimit(pool, clientAddress);
+  if (retryAfterSeconds) throw new AuthError('rate_limited', 429, retryAfterSeconds);
   const passwordHash = await hashPassword(password);
   const client = await pool.connect();
   try {

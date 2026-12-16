@@ -14,6 +14,9 @@
   with bounded expiry cleanup. Client addresses from `X-Forwarded-For` are
   used only for configured proxy peers and a single validated address; proxy
   requests without that address are rejected rather than sharing a bucket.
+- Registration is limited to 20 attempts per source address per 15 minutes
+  before password hashing; registration and login share PostgreSQL-backed
+  hashed throttle storage.
   Request JSON is limited to 16 KiB, and error responses do not include
   database diagnostics.
 - Project reads require organization membership. Project creation requires the

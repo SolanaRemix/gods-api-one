@@ -366,6 +366,71 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.deepEqual(await duplicate.json(), { error: 'email_already_registered' });
   });
 
+  it('throttles registration by trusted client address before creating accounts', async () => {
+    const registrationServer = createApiServer({
+      pool,
+      trustedProxyAddresses: ['127.0.0.1']
+    });
+    await new Promise((resolve, reject) => {
+      registrationServer.once('error', reject);
+      registrationServer.listen(0, '127.0.0.1', resolve);
+    });
+    const registrationUrl = `http://127.0.0.1:${registrationServer.address().port}/v1/auth/register`;
+    const clientAddress = '198.51.100.55';
+    const bucketHash = createHash('sha256')
+      .update(`registration:${clientAddress}`)
+      .digest();
+
+    try {
+      await pool.query(
+        `INSERT INTO auth_login_throttles
+           (bucket_hash, attempts, window_started_at, expires_at)
+         VALUES ($1, 19, now(), now() + interval '15 minutes')`,
+        [bucketHash]
+      );
+      const attempt = (email, address = clientAddress) => fetch(registrationUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': address
+        },
+        body: JSON.stringify({
+          email,
+          password: 'a sufficiently long password',
+          organizationName: 'Registration throttle'
+        })
+      });
+
+      const tenthAttempt = await attempt(`registration-limit-${randomUUID()}@example.test`);
+      assert.equal(tenthAttempt.status, 201);
+      const blocked = await attempt(`registration-blocked-${randomUUID()}@example.test`);
+      assert.equal(blocked.status, 429);
+      assert.deepEqual(await blocked.json(), { error: 'rate_limited' });
+      assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+
+      const separateAddress = await attempt(
+        `registration-separate-${randomUUID()}@example.test`,
+        '198.51.100.56'
+      );
+      assert.equal(separateAddress.status, 201);
+
+      await pool.query(
+        `UPDATE auth_login_throttles
+         SET window_started_at = now() - interval '16 minutes',
+             expires_at = now() - interval '1 second',
+             blocked_until = NULL
+         WHERE bucket_hash = $1`,
+        [bucketHash]
+      );
+      const afterExpiry = await attempt(`registration-expiry-${randomUUID()}@example.test`);
+      assert.equal(afterExpiry.status, 201);
+    } finally {
+      await new Promise((resolve, reject) => {
+        registrationServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
   it('authorizes project operations by membership and role and audits creation', async () => {
     const ownerRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
       method: 'POST',

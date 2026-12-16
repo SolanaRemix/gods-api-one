@@ -22,6 +22,8 @@ names must be 1–160 characters. Creates the account, an owner organization,
 and a 30-day opaque session transactionally. Returns HTTP 201 with a user,
 one-time session token, and expiry timestamp. Store the token securely.
 Email verification is not implemented, so `emailVerified` is false.
+Registration allows 20 attempts per client address per 15 minutes. Excess
+requests return `429 rate_limited` and `Retry-After`.
 
 Possible errors: `400 invalid_request`, `409 email_already_registered`,
 `413 request_too_large`, `415 unsupported_media_type`.

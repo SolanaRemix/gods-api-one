@@ -312,7 +312,11 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
 
       try {
         if (action === 'register') {
-          const result = await register(pool, await readJsonBody(request));
+          const result = await register(
+            pool,
+            await readJsonBody(request),
+            getClientAddress(request, trustedProxyAddresses)
+          );
           sendJson(response, 201, result);
           return;
         }
