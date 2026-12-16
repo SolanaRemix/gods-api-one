@@ -12,7 +12,8 @@ integration or production deployment.
 | Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no production database configured |
 | Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout; scrypt passwords, hashed revocable 30-day sessions, non-loopback transport guard; email workflows and rate limiting absent |
 | Organization/project RBAC | TESTED | `src/projects.js`; membership-checked reads, role-checked creation, default development environment, transactional audit event; PostgreSQL-backed tests |
-| Credential vault and virtual API keys | PLANNED | No credential or key storage |
+| Project virtual API key lifecycle | TESTED | `src/api-keys.js`; project/environment/scope-bound one-time issuance, hash-only storage, metadata listing, expiry, revocation, last-used validation, audit; gateway consumption not integrated |
+| Provider credential vault | PLANNED | No provider secret storage or KMS envelope encryption |
 | AI gateway and provider adapters | PLANNED | No upstream provider integration |
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |
 | Plugin registry | PLANNED | No plugin implementation |

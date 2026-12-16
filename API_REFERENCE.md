@@ -60,6 +60,37 @@ Accepts JSON containing `organizationId` and `name`. `OWNER`, `ADMIN`, and
 forbidden`. Creation adds a `DEVELOPMENT` environment and a `project.create`
 audit event in the same transaction. Returns the new project with HTTP 201.
 
+## Project API keys
+
+These management routes require an authenticated user session and the same
+project membership roles as project creation (`OWNER`, `ADMIN`, or `DEVELOPER`).
+Keys are separate from user sessions and are scoped to one project and
+environment.
+
+### `POST /v1/projects/{projectId}/api-keys`
+
+Accepts JSON with a required `name` (1–100 characters), optional `environment`
+(`DEVELOPMENT`, `STAGING`, or `PRODUCTION`, default `DEVELOPMENT`), and optional
+`expiresAt` timestamp no more than one year in the future. Issuing a key
+requires that environment to exist for the project. Returns HTTP 201 with the
+key metadata and its `gods_` token exactly once. Store the token securely; only
+its SHA-256 digest and a short display prefix are persisted. The supported
+scope is `gateway:invoke`; omitting scopes grants only that scope.
+
+### `GET /v1/projects/{projectId}/api-keys`
+
+Returns key metadata, prefix, last-used timestamp, expiry, and revocation
+status. It never returns the token or token hash.
+
+### `DELETE /v1/projects/{projectId}/api-keys/{keyId}`
+
+Revokes an active key and returns HTTP 204. Creation and revocation are
+recorded as audit events. Repeated or out-of-project revocation returns 404.
+
+`verifyProjectApiKey` validates an issued token against the stored hash,
+rejects expired or revoked keys, returns its project, environment, and scopes,
+and updates `last_used_at`. The AI gateway does not yet consume virtual keys.
+
 Request bodies are limited to 16 KiB. Unimplemented paths return 404.
 Unsupported methods return 405 with an `Allow` header. Errors do not expose
 database details.

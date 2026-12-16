@@ -8,6 +8,13 @@ keys prevent associating an environment with a project from another
 organization. Database constraints enforce unique user email, organization
 slug, membership, and session-token hashes.
 
+The second migration, `migrations/002_project_api_keys.sql`, adds project-bound
+API keys with an organization/project composite foreign key, environment
+restriction, hash-only token storage, display prefix, expiry/revocation state,
+creator attribution, and last-used timestamp.
+The third migration, `migrations/003_api_key_scopes.sql`, adds nonempty,
+constrained permission scopes.
+
 Run migrations against an explicitly provisioned PostgreSQL database by
 setting `DATABASE_URL` to its PostgreSQL connection URL and running:
 

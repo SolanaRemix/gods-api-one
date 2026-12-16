@@ -5,6 +5,9 @@
 - Implement registration, login, revocable hashed sessions, authenticated
   profile reads, and membership/role-protected project APIs with transactional
   audit events.
+- Add project/environment-scoped virtual API key issuance, metadata listing,
+  permission scopes, expiry, revocation, hash-based validation, last-used
+  tracking, and audit.
 - Bind the API to loopback by default and require explicitly trusted
   TLS-terminating proxies for non-loopback authentication and project traffic.
 - Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded

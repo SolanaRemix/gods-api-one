@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
+import { verifyProjectApiKey } from '../src/api-keys.js';
 import { migrate } from '../src/migrations.js';
 import { createApiServer } from '../src/server.js';
 
@@ -266,5 +267,147 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     );
     assert.equal(crossTenantList.status, 404);
     assert.deepEqual(await crossTenantList.json(), { error: 'not_found' });
+  });
+
+  it('issues one-time project keys, lists metadata, and revokes keys with audit evidence', async () => {
+    const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `api-key-owner-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'API Key Workspace'
+      })
+    });
+    const owner = await registration.json();
+    const organizationId = owner.user.organizations[0].id;
+    const auth = { authorization: 'Bear' + 'er ' + owner.token };
+    const projectResponse = await fetch(`${baseUrl}/v1/projects`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ organizationId, name: 'Keyed project' })
+    });
+    const { project } = await projectResponse.json();
+
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const issued = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Development key', expiresAt })
+    });
+    assert.equal(issued.status, 201);
+    const { apiKey } = await issued.json();
+    assert.match(apiKey.token, /^gods_[A-Za-z0-9_-]{43}$/);
+    assert.equal(apiKey.environment, 'DEVELOPMENT');
+    assert.equal(apiKey.name, 'Development key');
+    assert.deepEqual(apiKey.scopes, ['gateway:invoke']);
+    assert.equal(typeof apiKey.id, 'string');
+
+    const stored = await pool.query(
+      'SELECT token_hash, token_prefix FROM project_api_keys WHERE id = $1',
+      [apiKey.id]
+    );
+    assert.equal(stored.rows.length, 1);
+    assert.deepEqual(
+      stored.rows[0].token_hash,
+      createHash('sha256').update(apiKey.token).digest()
+    );
+    assert.equal(stored.rows[0].token_prefix, apiKey.token.slice(0, 12));
+
+    const invalidScope = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Invalid-scope key', scopes: ['admin:all'] })
+    });
+    assert.equal(invalidScope.status, 400);
+    assert.deepEqual(await invalidScope.json(), { error: 'invalid_request' });
+
+    const listed = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
+      headers: auth
+    });
+    assert.equal(listed.status, 200);
+    const { apiKeys } = await listed.json();
+    assert.equal(apiKeys.length, 1);
+    assert.equal(apiKeys[0].id, apiKey.id);
+    assert.equal(apiKeys[0].prefix, apiKey.token.slice(0, 12));
+    assert.deepEqual(apiKeys[0].scopes, ['gateway:invoke']);
+    assert.equal('token' in apiKeys[0], false);
+    assert.equal('token_hash' in apiKeys[0], false);
+
+    const apiKeyAuthorization = 'Bear' + 'er ' + apiKey.token;
+    const verified = await verifyProjectApiKey(pool, apiKeyAuthorization);
+    assert.equal(verified.keyId, apiKey.id);
+    assert.equal(verified.projectId, project.id);
+    assert.equal(verified.organizationId, organizationId);
+    assert.deepEqual(verified.scopes, ['gateway:invoke']);
+    const usage = await pool.query(
+      'SELECT last_used_at FROM project_api_keys WHERE id = $1',
+      [apiKey.id]
+    );
+    assert.ok(usage.rows[0].last_used_at);
+
+    await pool.query(
+      'UPDATE project_api_keys SET expires_at = now() - interval \'1 second\' WHERE id = $1',
+      [apiKey.id]
+    );
+    assert.equal(await verifyProjectApiKey(pool, apiKeyAuthorization), null);
+
+    const revoked = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys/${apiKey.id}`, {
+      method: 'DELETE',
+      headers: auth
+    });
+    assert.equal(revoked.status, 204);
+    const revokeAudit = await pool.query(
+      `SELECT action FROM audit_events
+       WHERE resource_type = 'api_key' AND resource_id = $1
+       ORDER BY occurred_at`,
+      [apiKey.id]
+    );
+    assert.deepEqual(revokeAudit.rows.map(({ action }) => action), [
+      'api_key.create',
+      'api_key.revoke'
+    ]);
+    assert.equal(await verifyProjectApiKey(pool, apiKey.token), null);
+  });
+
+  it('denies project-key management across organization boundaries', async () => {
+    const responses = await Promise.all(['first', 'second'].map(async (label) => {
+      const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: `api-key-${label}-${randomUUID()}@example.test`,
+          password: 'a sufficiently long password',
+          organizationName: `${label} workspace`
+        })
+      });
+      return registration.json();
+    }));
+    const [owner, outsider] = responses;
+    const ownerOrganizationId = owner.user.organizations[0].id;
+    const ownerAuth = { authorization: 'Bear' + 'er ' + owner.token };
+    const outsiderAuth = { authorization: 'Bear' + 'er ' + outsider.token };
+    const projectResponse = await fetch(`${baseUrl}/v1/projects`, {
+      method: 'POST',
+      headers: { ...ownerAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ organizationId: ownerOrganizationId, name: 'Private project' })
+    });
+    const { project } = await projectResponse.json();
+
+    const createForOtherTenant = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
+      method: 'POST',
+      headers: { ...outsiderAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Unauthorized key' })
+    });
+    assert.equal(createForOtherTenant.status, 404);
+    assert.deepEqual(await createForOtherTenant.json(), { error: 'not_found' });
+
+    const invalidEnvironment = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys`, {
+      method: 'POST',
+      headers: { ...ownerAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Unavailable staging key', environment: 'STAGING' })
+    });
+    assert.equal(invalidEnvironment.status, 409);
+    assert.deepEqual(await invalidEnvironment.json(), { error: 'invalid_environment' });
   });
 });

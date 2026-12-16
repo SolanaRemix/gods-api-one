@@ -27,7 +27,11 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       'SELECT name, checksum FROM gods_api_schema_migrations ORDER BY name'
     );
 
-    assert.deepEqual(rows.map(({ name }) => name), ['001_identity_tenant_core.sql']);
+    assert.deepEqual(rows.map(({ name }) => name), [
+      '001_identity_tenant_core.sql',
+      '002_project_api_keys.sql',
+      '003_api_key_scopes.sql'
+    ]);
     assert.match(rows[0].checksum, /^[a-f0-9]{64}$/);
   });
 
@@ -38,6 +42,14 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
     try {
       const source = new URL(`../migrations/${migrationName}`, import.meta.url);
       await copyFile(source, join(directory, migrationName));
+      await copyFile(
+        new URL('../migrations/002_project_api_keys.sql', import.meta.url),
+        join(directory, '002_project_api_keys.sql')
+      );
+      await copyFile(
+        new URL('../migrations/003_api_key_scopes.sql', import.meta.url),
+        join(directory, '003_api_key_scopes.sql')
+      );
       const changedSql = await readFile(join(directory, migrationName), 'utf8');
       await writeFile(join(directory, migrationName), `${changedSql}\n-- changed\n`);
 

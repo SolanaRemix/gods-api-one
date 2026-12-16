@@ -12,6 +12,12 @@ import {
   revokeSession
 } from './auth.js';
 import { createProject, listProjects } from './projects.js';
+import {
+  createProjectApiKey,
+  extractApiKey,
+  listProjectApiKeys,
+  revokeProjectApiKey
+} from './api-keys.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const AUTH_PATHS = new Map([
@@ -89,6 +95,59 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
         service: 'gods-api-one',
         apiVersion: 'v1'
       });
+      return;
+    }
+
+    const apiKeyRoute = /^\/v1\/projects\/([0-9a-f-]{36})\/api-keys(?:\/([0-9a-f-]{36}))?$/i
+      .exec(pathname);
+    if (apiKeyRoute) {
+      const [, projectId, keyId] = apiKeyRoute;
+      const method = keyId ? 'DELETE' : request.method === 'POST' ? 'POST' : 'GET';
+      if ((!keyId && !['GET', 'POST'].includes(request.method)) ||
+          (keyId && request.method !== 'DELETE')) {
+        sendJson(response, 405, { error: 'method_not_allowed' }, {
+          allow: keyId ? 'DELETE' : 'GET, POST'
+        });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
+        return;
+      }
+      if (!pool) {
+        authUnavailable(response);
+        return;
+      }
+
+      try {
+        const token = extractBearerToken(request.headers.authorization);
+        const user = await authenticate(pool, token);
+        if (method === 'POST') {
+          const apiKey = await createProjectApiKey(
+            pool,
+            user.id,
+            projectId,
+            await readJsonBody(request),
+            randomUUID()
+          );
+          sendJson(response, 201, { apiKey });
+          return;
+        }
+        if (method === 'GET') {
+          const apiKeys = await listProjectApiKeys(pool, user.id, projectId);
+          sendJson(response, 200, { apiKeys });
+          return;
+        }
+        await revokeProjectApiKey(pool, user.id, projectId, keyId, randomUUID());
+        response.writeHead(204, { 'cache-control': 'no-store' });
+        response.end();
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        sendJson(response, 500, { error: 'internal_error' });
+      }
       return;
     }
 
