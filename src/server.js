@@ -414,6 +414,10 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
+        if (error.code === '23505' || error.code?.startsWith('08')) {
+          sendJson(response, 503, { error: 'authentication_unavailable' });
+          return;
+        }
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;

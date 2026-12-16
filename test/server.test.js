@@ -175,6 +175,38 @@ describe('GET /v1/health', () => {
     assert.equal(wrongItemMethod.headers.get('allow'), 'DELETE');
   });
 
+  it('maps session database connection failures to an unavailable response', async () => {
+    const databaseError = Object.assign(new Error('private database diagnostic'), {
+      code: '08006'
+    });
+    const databaseServer = createApiServer({
+      pool: { connect: async () => { throw databaseError; } }
+    });
+    await new Promise((resolve, reject) => {
+      databaseServer.once('error', reject);
+      databaseServer.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      const base = `http://127.0.0.1:${databaseServer.address().port}/v1/auth/sessions`;
+      const headers = { authorization: 'Bear' + 'er ' + 'a'.repeat(43) };
+      for (const [url, options] of [
+        [base, { headers }],
+        [`${base}/123e4567-e89b-12d3-a456-426614174000`, {
+          method: 'DELETE',
+          headers
+        }]
+      ]) {
+        const response = await fetch(url, options);
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), { error: 'authentication_unavailable' });
+      }
+    } finally {
+      await new Promise((resolve, reject) => {
+        databaseServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
   it('rejects gateway keys without the required invocation scope', async () => {
     const scopeServer = createApiServer({
       pool: {

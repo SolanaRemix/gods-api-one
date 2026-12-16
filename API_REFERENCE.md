@@ -79,6 +79,7 @@ audit event for each organization membership. A user may revoke the current
 session; subsequent requests with that token will be unauthorized. Sessions
 that are expired, already revoked, or owned by another user return
 `404 not_found`.
+Database connection failures return `503 authentication_unavailable`.
 
 ## Projects
 
