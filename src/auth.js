@@ -222,7 +222,7 @@ export async function revokeSession(pool, token) {
 export function extractBearerToken(header) {
   if (typeof header !== 'string') throw new AuthError('unauthorized', 401);
   const [scheme, token, extra] = header.split(' ');
-  if (scheme !== 'Bearer' || extra !== undefined ||
+  if (scheme?.toLowerCase() !== 'bearer' || extra !== undefined ||
       typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
     throw new AuthError('unauthorized', 401);
   }

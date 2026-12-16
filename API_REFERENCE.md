@@ -34,9 +34,10 @@ without distinguishing unknown accounts.
 
 ### `GET /v1/auth/me`
 
-Requires an `Authorization` header containing the issued 32-byte random
-URL-safe session token. Returns the authenticated user and organization
-memberships. Invalid, expired, or revoked sessions return `401 unauthorized`.
+Requires an `Authorization` header using the standard HTTP bearer-token scheme
+with the issued 32-byte random URL-safe session token. Returns the
+authenticated user and organization memberships. Invalid, expired, or revoked
+sessions return `401 unauthorized`.
 
 ### `POST /v1/auth/logout`
 

@@ -22,6 +22,8 @@ applied migration files as immutable; make schema changes in a new migration.
 The runner does not create databases or provision credentials.
 
 The migration has been tested against PostgreSQL 17 in a temporary local
-container. No application database is configured or deployed. Runtime database
-access, account lifecycle, tenant authorization queries, retention, backup, and
-disaster recovery remain unimplemented.
+container. Authentication and project services connect to PostgreSQL when
+`DATABASE_URL` is configured. No production application database is configured
+or deployed. User registration, session lifecycle, membership authorization,
+and project operations are implemented; email account lifecycle, retention,
+backup, and disaster recovery remain unimplemented.

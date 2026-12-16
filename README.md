@@ -28,5 +28,10 @@ provisioned PostgreSQL connection URL and run `npm run db:migrate`. See
 service to enable authentication and project routes; without it those routes
 return `503`.
 
+The HTTP and schema integration tests require `TEST_DATABASE_URL` to point to
+a disposable PostgreSQL database before running `npm test`. Without that
+variable, database-backed suites are skipped; the remaining process-level tests
+still run.
+
 See [implementation status](IMPLEMENTATION_STATUS.md) for current scope and
 [acceptance evidence](ACCEPTANCE_EVIDENCE.md) for test evidence.
