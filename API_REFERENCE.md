@@ -167,6 +167,11 @@ and updates `last_used_at`.
 
 Send a project API key using the standard `Authorization: Bearer` header. It
 must have the `gateway:invoke` scope, and the request body must be a JSON object.
+Requests are limited to 120 per client address per 15 minutes; the client
+address is taken from a single validated `X-Forwarded-For` value only when the
+direct peer is a configured trusted proxy. Exceeding the limit returns
+`429 rate_limited` and a `Retry-After` header. Hashed rate-limit buckets are
+shared across service instances and expire after the window.
 Invalid, expired, or revoked keys receive `401 invalid_api_key`; keys without
 the required scope receive `403 insufficient_scope`. A valid request currently
 returns `501 provider_not_configured`. This endpoint verifies authorization

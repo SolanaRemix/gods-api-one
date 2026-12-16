@@ -210,6 +210,10 @@ describe('GET /v1/health', () => {
   it('rejects gateway keys without the required invocation scope', async () => {
     const scopeServer = createApiServer({
       pool: {
+        connect: async () => ({
+          query: async () => ({ rows: [{ retryAfterSeconds: 0 }] }),
+          release() {}
+        }),
         query: async () => ({ rows: [{ keyId: 'key-id', scopes: [] }] })
       }
     });

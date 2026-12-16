@@ -10,6 +10,8 @@
   tracking, and audit.
 - Add a project API-key and scope-gated gateway invocation boundary that
   explicitly returns `provider_not_configured` without forwarding requests.
+- Limit gateway invocation attempts to 120 per client address per 15 minutes
+  with shared PostgreSQL-backed buckets and `Retry-After` responses.
 - Add owner/admin project environment management and enforce foreign-key
   integrity for environment-bound API keys while preserving project deletion
   cascades.

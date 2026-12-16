@@ -16,7 +16,7 @@ integration or production deployment.
 | Project environment management | TESTED | `src/environments.js`; member-only listing, owner/admin creation, audit, and deferred key-bound foreign key blocking environment deletion but preserving project cascades |
 | Project virtual API key lifecycle | TESTED | `src/api-keys.js`; project/environment/scope-bound one-time issuance, hash-only storage, metadata listing, expiry, revocation, last-used validation, audit; invocation boundary consumes issued keys |
 | Provider credential vault | PLANNED | No provider secret storage or KMS envelope encryption |
-| Gateway invocation authorization boundary | TESTED | `POST /v1/gateway/invoke` verifies the project API key and `gateway:invoke` scope, then explicitly returns 501; PostgreSQL and HTTP tests pass, no forwarding attempted |
+| Gateway invocation authorization and source-address throttling | TESTED | `POST /v1/gateway/invoke` enforces a PostgreSQL-backed 120-per-15-minute source-address limit before API-key validation, then verifies the project API key and `gateway:invoke` scope and explicitly returns 501; PostgreSQL and HTTP tests pass, no forwarding attempted |
 | AI gateway and provider adapters | PLANNED | No upstream provider invocation, provider adapter, or credential vault; authorization boundary does not forward requests |
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |
 | Plugin registry | PLANNED | No plugin implementation |

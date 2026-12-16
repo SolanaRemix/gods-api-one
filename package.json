@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/auth.js && node --check src/projects.js && node --check src/api-keys.js && node --check src/environments.js && node --check src/audit-events.js && node --check src/migrations.js && node --check src/migrate.js",
+    "check": "node --check src/server.js && node --check src/auth.js && node --check src/projects.js && node --check src/api-keys.js && node --check src/environments.js && node --check src/audit-events.js && node --check src/gateway-rate-limit.js && node --check src/migrations.js && node --check src/migrate.js",
     "db:migrate": "node src/migrate.js"
   },
   "engines": {

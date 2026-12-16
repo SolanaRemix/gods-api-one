@@ -26,6 +26,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
 
   beforeEach(async () => {
     await pool.query('DELETE FROM auth_login_throttles');
+    await pool.query('DELETE FROM gateway_invocation_rate_limits');
   });
 
   after(async () => {
@@ -930,6 +931,40 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       body: '{}'
     });
     assert.equal(revokedInvocation.status, 401);
+  });
+
+  it('rate limits gateway requests by client address and resets the expired window', async () => {
+    const bucketHash = createHash('sha256')
+      .update('gateway:127.0.0.1')
+      .digest();
+    await pool.query(
+      `INSERT INTO gateway_invocation_rate_limits
+         (bucket_hash, attempts, window_started_at, expires_at)
+       VALUES ($1, 120, now(), now() + interval '15 minutes')`,
+      [bucketHash]
+    );
+
+    const request = () => fetch(`${baseUrl}/v1/gateway/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    const limited = await request();
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: 'rate_limited' });
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+
+    await pool.query(
+      `UPDATE gateway_invocation_rate_limits
+       SET window_started_at = now() - interval '16 minutes',
+           expires_at = now() - interval '1 second',
+           blocked_until = NULL
+       WHERE bucket_hash = $1`,
+      [bucketHash]
+    );
+    const afterExpiry = await request();
+    assert.equal(afterExpiry.status, 401);
+    assert.deepEqual(await afterExpiry.json(), { error: 'invalid_api_key' });
   });
 
   it('lists only organization audit events for owners/admins with bounded cursor pagination', async () => {

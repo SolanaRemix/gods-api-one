@@ -24,6 +24,7 @@ import {
 } from './api-keys.js';
 import { createProjectEnvironment, listProjectEnvironments } from './environments.js';
 import { listOrganizationAuditEvents } from './audit-events.js';
+import { checkGatewayRateLimit } from './gateway-rate-limit.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const READINESS_QUERY_TIMEOUT_MS = 2000;
@@ -152,6 +153,17 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
       }
 
       try {
+        const clientAddress = getClientAddress(request, trustedProxyAddresses);
+        const retryAfterSeconds = await checkGatewayRateLimit(pool, clientAddress);
+        if (retryAfterSeconds) {
+          sendJson(
+            response,
+            429,
+            { error: 'rate_limited' },
+            { 'retry-after': String(retryAfterSeconds) }
+          );
+          return;
+        }
         const apiKey = await verifyProjectApiKey(pool, request.headers.authorization);
         if (!apiKey) {
           sendJson(response, 401, { error: 'invalid_api_key' });
