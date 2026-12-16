@@ -20,11 +20,11 @@ integration or production deployment.
 | Gateway invocation authorization and source-address throttling | TESTED | `POST /v1/gateway/invoke` enforces a PostgreSQL-backed 120-per-15-minute source-address limit before API-key validation, then verifies the project API key and `gateway:invoke` scope and explicitly returns 501; PostgreSQL and HTTP tests pass, no forwarding attempted |
 | AI gateway and provider adapters | PLANNED | No upstream provider invocation, provider adapter, or credential vault; authorization boundary does not forward requests |
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |
-| Plugin metadata manifest validator | TESTED | `src/plugin-registry.js`; strict version-1 metadata validation and duplicate-safe, immutable in-memory catalog; six local tests pass; no endpoint, persisted catalog, installation, plugin execution, provider validation, or activation |
+| Plugin metadata manifest validator | TESTED | `src/plugin-registry.js`; strict version-1 metadata validation and duplicate-safe, immutable in-memory catalog; seven local tests pass; no endpoint, persisted catalog, installation, plugin execution, provider validation, or activation |
 | Billing and usage | PLANNED | No billing, metering, or ledger |
 | Node.js client SDK | TESTED | `sdk/node/client.js`; wraps implemented `/v1` routes, enforces HTTPS except loopback, keeps session token in memory, and normalizes API errors; local transport tests pass; not published |
 | Dashboard and documentation portal | PLANNED | No frontend or hosted documentation portal |
-| CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; first run exposed a missing test database, now configured explicitly, but hosted verification awaits repository approval |
+| CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; hosted run `49791406510` for `d6abb28` concluded `action_required` with zero jobs, so current hosted verification awaits repository approval |
 | Hosting and production domains | PLANNED | No deployment configuration; domains unverified |
 
 No external integrations are marked `VERIFIED`. The health route reports
