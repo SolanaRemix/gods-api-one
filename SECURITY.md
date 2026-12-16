@@ -41,7 +41,9 @@
   explicit unavailable/not-implemented response and never forwards request data
   or reports simulated success.
 - Authentication and project routes return unavailable when no PostgreSQL
-  connection is configured; they do not simulate success.
+  connection is configured; recognized database connection, server
+  unavailable, and network transport failures also return generic 503
+  responses without diagnostics. Other internal errors remain generic 500s.
 - The server binds to loopback by default. Authentication and project routes
   reject non-loopback plaintext requests; forwarded HTTPS is accepted only from
   exact peer addresses in `TRUSTED_PROXY_ADDRESSES`.

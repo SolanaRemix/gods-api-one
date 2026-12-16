@@ -8,6 +8,7 @@ integration or production deployment.
 | --- | --- | --- |
 | Node.js service foundation | TESTED | `src/server.js`; `npm test`; health, auth, and project routes |
 | Health and readiness endpoints | TESTED | Local HTTP tests verify process liveness, PostgreSQL readiness and unavailable behavior; no production probes configured |
+| Database availability error responses | TESTED | `src/server.js` maps PostgreSQL connection/server-unavailable and recognized Node transport errors to generic 503 responses across authentication, project, environment, key, and audit routes; unrelated SQL constraint errors remain generic 500 |
 | Identity and tenant schema | TESTED | `migrations/001_identity_tenant_core.sql`; constraints tested on temporary PostgreSQL 17 |
 | Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no production database configured |
 | Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout, active-session listing and user-scoped revocation, authenticated password change, scrypt passwords, hashed revocable 30-day sessions, session/logout/password audit events, non-loopback transport guard, PostgreSQL-backed login and registration throttles; email workflows and API-wide abuse controls absent |

@@ -207,6 +207,117 @@ describe('GET /v1/health', () => {
     }
   });
 
+  it('maps database connection and availability failures across all data routes', async () => {
+    const userId = '123e4567-e89b-12d3-a456-426614174000';
+    const projectId = '123e4567-e89b-12d3-a456-426614174001';
+    const organizationId = '123e4567-e89b-12d3-a456-426614174002';
+    const sessionId = '123e4567-e89b-12d3-a456-426614174003';
+    const apiKeyId = '123e4567-e89b-12d3-a456-426614174004';
+    const sessionToken = 'a'.repeat(43);
+    const authHeader = 'Bear' + 'er ' + sessionToken;
+    const requests = [
+      ['POST', '/v1/auth/register', {
+        email: 'outage@example.test',
+        password: 'a sufficiently long password',
+        organizationName: 'Outage workspace'
+      }],
+      ['POST', '/v1/auth/login', {
+        email: 'outage@example.test',
+        password: 'a sufficiently long password'
+      }],
+      ['POST', '/v1/auth/logout', undefined, authHeader],
+      ['POST', '/v1/auth/change-password', {
+        currentPassword: 'a sufficiently long password',
+        newPassword: 'another sufficiently long password'
+      }, authHeader],
+      ['GET', '/v1/auth/sessions', undefined, authHeader],
+      ['DELETE', `/v1/auth/sessions/${sessionId}`, undefined, authHeader],
+      ['GET', `/v1/projects?organizationId=${organizationId}`, undefined, authHeader],
+      ['POST', '/v1/projects', { organizationId, name: 'Outage project' }, authHeader],
+      ['DELETE', `/v1/projects/${projectId}`, undefined, authHeader],
+      ['GET', `/v1/projects/${projectId}/environments`, undefined, authHeader],
+      ['POST', `/v1/projects/${projectId}/environments`, { environment: 'STAGING' }, authHeader],
+      ['GET', `/v1/projects/${projectId}/api-keys`, undefined, authHeader],
+      ['POST', `/v1/projects/${projectId}/api-keys`, { name: 'Outage key' }, authHeader],
+      ['DELETE', `/v1/projects/${projectId}/api-keys/${apiKeyId}`, undefined, authHeader],
+      ['GET', `/v1/organizations/${organizationId}/audit-events`, undefined, authHeader]
+    ];
+
+    for (const [index, [method, path, body, authorization]] of requests.entries()) {
+      const code = ['08006', 'ECONNREFUSED', '57P03', '53300'][index % 4];
+      const databaseError = Object.assign(new Error('private database diagnostic'), { code });
+      const pool = {
+        connect: async () => { throw databaseError; },
+        query: async (query) => {
+          if (query.includes('FROM auth_sessions s')) {
+            return {
+              rows: [{
+                id: userId,
+                email: 'outage@example.test',
+                email_verified_at: null
+              }]
+            };
+          }
+          if (query.includes('FROM organization_memberships m')) return { rows: [] };
+          throw databaseError;
+        }
+      };
+      const databaseServer = createApiServer({ pool });
+      await new Promise((resolve, reject) => {
+        databaseServer.once('error', reject);
+        databaseServer.listen(0, '127.0.0.1', resolve);
+      });
+      try {
+        const response = await fetch(
+          `http://127.0.0.1:${databaseServer.address().port}${path}`,
+          {
+            method,
+            headers: {
+              ...(authorization ? { authorization } : {}),
+              ...(body ? { 'content-type': 'application/json' } : {})
+            },
+            ...(body ? { body: JSON.stringify(body) } : {})
+          }
+        );
+        assert.equal(response.status, 503, `${method} ${path} should report unavailability`);
+        assert.deepEqual(
+          await response.json(),
+          { error: 'authentication_unavailable' },
+          `${method} ${path} must not expose database diagnostics`
+        );
+      } finally {
+        await new Promise((resolve, reject) => {
+          databaseServer.close((error) => error ? reject(error) : resolve());
+        });
+      }
+    }
+  });
+
+  it('does not classify a PostgreSQL constraint violation as database unavailability', async () => {
+    const duplicateError = Object.assign(new Error('private constraint diagnostic'), {
+      code: '23505'
+    });
+    const databaseServer = createApiServer({
+      pool: { connect: async () => { throw duplicateError; } }
+    });
+    await new Promise((resolve, reject) => {
+      databaseServer.once('error', reject);
+      databaseServer.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${databaseServer.address().port}/v1/auth/sessions`,
+        { headers: { authorization: 'Bear' + 'er ' + 'a'.repeat(43) } }
+      );
+      assert.equal(response.status, 500);
+      assert.deepEqual(await response.json(), { error: 'internal_error' });
+    } finally {
+      await new Promise((resolve, reject) => {
+        databaseServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
   it('rejects gateway keys without the required invocation scope', async () => {
     const scopeServer = createApiServer({
       pool: {

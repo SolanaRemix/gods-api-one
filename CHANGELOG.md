@@ -14,6 +14,8 @@
   routes with HTTPS base-URL validation and normalized errors.
 - Add strict validation for versioned plugin metadata and an empty-by-default,
   immutable in-memory catalog; no plugin code is loaded or activated.
+- Return generic 503 responses for recognized database connection and transport
+  failures across authentication and tenant data routes.
 - Limit gateway invocation attempts to 120 per client address per 15 minutes
   with shared PostgreSQL-backed buckets and `Retry-After` responses.
 - Add owner/admin project environment management and enforce foreign-key

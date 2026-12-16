@@ -33,7 +33,10 @@ without exposing database diagnostics. Other methods return 405.
 ## Authentication
 
 Authentication requires PostgreSQL. Without `DATABASE_URL`, auth and project
-routes return `503 authentication_unavailable`.
+routes return `503 authentication_unavailable`. PostgreSQL connection failures,
+server startup/shutdown states, and recognized database transport failures on
+these routes return the same generic 503 response without diagnostics;
+unrecognized internal failures return `500 internal_error`.
 
 ### `POST /v1/auth/register`
 

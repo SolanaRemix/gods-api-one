@@ -28,6 +28,23 @@ import { checkGatewayRateLimit } from './gateway-rate-limit.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const READINESS_QUERY_TIMEOUT_MS = 2000;
+const DATABASE_UNAVAILABLE_CODES = new Set([
+  '53300',
+  '57P01',
+  '57P02',
+  '57P03',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTDOWN',
+  'EHOSTUNREACH',
+  'ENETDOWN',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'EPIPE'
+]);
 const AUTH_PATHS = new Map([
   ['/v1/auth/register', ['POST', 'register']],
   ['/v1/auth/login', ['POST', 'login']],
@@ -104,6 +121,16 @@ async function readJsonBody(request) {
 
 function authUnavailable(response) {
   sendJson(response, 503, { error: 'authentication_unavailable' });
+}
+
+function sendDatabaseUnavailable(response, error, errorCode = 'authentication_unavailable') {
+  const code = error?.code;
+  if (typeof code !== 'string' ||
+      (!code.startsWith('08') && !DATABASE_UNAVAILABLE_CODES.has(code))) {
+    return false;
+  }
+  sendJson(response, 503, { error: errorCode });
+  return true;
 }
 
 export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}) {
@@ -211,6 +238,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
@@ -264,6 +292,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
@@ -306,6 +335,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
@@ -349,6 +379,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
@@ -389,6 +420,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
@@ -426,10 +458,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           sendJson(response, error.status, { error: error.code });
           return;
         }
-        if (error.code === '23505' || error.code?.startsWith('08')) {
-          sendJson(response, 503, { error: 'authentication_unavailable' });
-          return;
-        }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
@@ -496,10 +525,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           );
           return;
         }
-        if (error.code === '23505' || error.code?.startsWith('08')) {
-          sendJson(response, 503, { error: 'authentication_unavailable' });
-          return;
-        }
+        if (sendDatabaseUnavailable(response, error)) return;
         sendJson(response, 500, { error: 'internal_error' });
       }
       return;
