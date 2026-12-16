@@ -12,6 +12,8 @@
   explicitly returns `provider_not_configured` without forwarding requests.
 - Add a dependency-free, repository-local Node.js client for implemented API
   routes with HTTPS base-URL validation and normalized errors.
+- Add strict validation for versioned plugin metadata and an empty-by-default,
+  immutable in-memory catalog; no plugin code is loaded or activated.
 - Limit gateway invocation attempts to 120 per client address per 15 minutes
   with shared PostgreSQL-backed buckets and `Retry-After` responses.
 - Add owner/admin project environment management and enforce foreign-key

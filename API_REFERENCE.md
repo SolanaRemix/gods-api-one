@@ -8,6 +8,14 @@ The repository includes a dependency-free Node.js client at
 or a separate API, and it reports `501 provider_not_configured` for gateway
 invocation until a real provider adapter is available.
 
+## Plugin metadata
+
+There is no plugin HTTP endpoint, installation flow, credential validation
+service, or activation flow. `src/plugin-registry.js` currently validates
+version-1 metadata and creates an in-memory catalog for local callers only.
+This does not configure or enable a provider; see
+[`PLUGIN_SPECIFICATION.md`](PLUGIN_SPECIFICATION.md).
+
 ## Health and readiness
 
 ### `GET /v1/health`
