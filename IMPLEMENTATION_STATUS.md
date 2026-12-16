@@ -21,7 +21,8 @@ integration or production deployment.
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |
 | Plugin registry | PLANNED | No plugin implementation |
 | Billing and usage | PLANNED | No billing, metering, or ledger |
-| Dashboard, SDKs, and documentation portal | PLANNED | No frontend or SDKs |
+| Node.js client SDK | TESTED | `sdk/node/client.js`; wraps implemented `/v1` routes, enforces HTTPS except loopback, keeps session token in memory, and normalizes API errors; local transport tests pass; not published |
+| Dashboard and documentation portal | PLANNED | No frontend or hosted documentation portal |
 | CI validation | IMPLEMENTED | `.github/workflows/validate.yml` provisions PostgreSQL 17 and runs install, syntax check, full tests, and dependency audit; first run exposed a missing test database, now configured explicitly, but hosted verification awaits repository approval |
 | Hosting and production domains | PLANNED | No deployment configuration; domains unverified |
 

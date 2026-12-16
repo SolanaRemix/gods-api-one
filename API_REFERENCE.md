@@ -2,6 +2,12 @@
 
 Base path: `/v1`. No public production base URL has been configured or verified.
 
+The repository includes a dependency-free Node.js client at
+`sdk/node/client.js` for the endpoints documented here. Supply an explicit
+`/v1` base URL; non-loopback URLs must use HTTPS. It is not a published package
+or a separate API, and it reports `501 provider_not_configured` for gateway
+invocation until a real provider adapter is available.
+
 ## Health and readiness
 
 ### `GET /v1/health`

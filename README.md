@@ -38,3 +38,25 @@ still run.
 
 See [implementation status](IMPLEMENTATION_STATUS.md) for current scope and
 [acceptance evidence](ACCEPTANCE_EVIDENCE.md) for test evidence.
+
+## Repository-local Node.js client
+
+A dependency-free client for the currently implemented `/v1` routes is
+available at `sdk/node/client.js`. It requires an explicit API base URL,
+accepts HTTPS except for loopback development, and keeps the session token in
+memory only. The module is not published as an npm package. Provider
+invocation remains unavailable and is surfaced as the API's
+`provider_not_configured` error.
+
+```js
+import { GodsApiClient } from './sdk/node/client.js';
+
+const client = new GodsApiClient({
+  baseUrl: 'http://127.0.0.1:3000/v1'
+});
+await client.login({ email, password });
+const { user } = await client.me();
+```
+
+`GodsApiError` exposes the HTTP status, normalized error code, and
+`Retry-After` seconds when provided.
