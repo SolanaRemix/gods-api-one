@@ -1,7 +1,7 @@
 const IDENTIFIER = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
 const METADATA_IDENTIFIER = /^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/;
 const UPSTREAM_ERROR_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const CONFIG_TYPES = new Set(['string', 'number', 'integer', 'boolean']);
 const STANDARD_ERRORS = new Set([
   'authentication_required',
@@ -29,6 +29,10 @@ const ROOT_FIELDS = new Set([
   'disconnectProcedure',
   'auditRequirements'
 ]);
+const MAX_MANIFEST_NODES = 2000;
+const MAX_MANIFEST_DEPTH = 20;
+const MAX_MANIFEST_STRING_LENGTH = 4096;
+const MAX_MANIFEST_COLLECTION_LENGTH = 256;
 
 function isRecord(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -38,6 +42,71 @@ function isRecord(value) {
 
 function assertRecord(value, path) {
   if (!isRecord(value)) throw new TypeError(`${path} must be an object`);
+}
+
+function snapshotManifestValue(value, path = 'manifest', state = { nodes: 0 }, depth = 0) {
+  state.nodes += 1;
+  if (state.nodes > MAX_MANIFEST_NODES || depth > MAX_MANIFEST_DEPTH) {
+    throw new TypeError('manifest exceeds structural limits');
+  }
+  if (typeof value === 'string') {
+    if (value.length > MAX_MANIFEST_STRING_LENGTH) {
+      throw new TypeError(`${path} exceeds the maximum length`);
+    }
+    return value;
+  }
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {
+    if (value.length > MAX_MANIFEST_COLLECTION_LENGTH) {
+      throw new TypeError(`${path} exceeds the maximum item count`);
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const keys = Reflect.ownKeys(descriptors);
+    if (keys.some((key) => key !== 'length' &&
+        (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key)))) {
+      throw new TypeError(`${path} contains unsupported array properties`);
+    }
+    const result = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = descriptors[index];
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
+        throw new TypeError(`${path} must contain only enumerable data items`);
+      }
+      result.push(snapshotManifestValue(
+        descriptor.value,
+        `${path}[${index}]`,
+        state,
+        depth + 1
+      ));
+    }
+    return Object.freeze(result);
+  }
+  if (value === null || typeof value !== 'object') {
+    throw new TypeError(`${path} contains a non-JSON value`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(`${path} must contain plain objects`);
+  }
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const result = Object.create(null);
+  const keys = Reflect.ownKeys(descriptors);
+  if (keys.length > MAX_MANIFEST_COLLECTION_LENGTH) {
+    throw new TypeError(`${path} exceeds the maximum property count`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string') throw new TypeError(`${path} contains a symbol property`);
+    const descriptor = descriptors[key];
+    if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) {
+      throw new TypeError(`${path}.${key} must be an enumerable data property`);
+    }
+    Object.defineProperty(result, key, {
+      value: snapshotManifestValue(descriptor.value, `${path}.${key}`, state, depth + 1),
+      enumerable: true
+    });
+  }
+  return Object.freeze(result);
 }
 
 function assertExactFields(value, fields, path) {
@@ -53,6 +122,17 @@ function assertExactFields(value, fields, path) {
 function assertText(value, path, pattern = null) {
   if (typeof value !== 'string' || value.length === 0 || value.trim() !== value ||
       (pattern && !pattern.test(value))) {
+    throw new TypeError(`${path} is invalid`);
+  }
+}
+
+function assertSemver(value, path) {
+  const match = SEMVER.exec(value);
+  if (!match) throw new TypeError(`${path} is invalid`);
+  const prerelease = match[4];
+  if (prerelease && prerelease.split('.').some((identifier) =>
+    /^\d+$/.test(identifier) && identifier.length > 1 && identifier.startsWith('0')
+  )) {
     throw new TypeError(`${path} is invalid`);
   }
 }
@@ -123,24 +203,8 @@ function validateBehavior(value, path) {
   assertText(value.description, `${path}.description`);
 }
 
-function cloneAndFreeze(value) {
-  if (Array.isArray(value)) {
-    return Object.freeze(value.map(cloneAndFreeze));
-  }
-  if (isRecord(value)) {
-    const copy = Object.create(null);
-    for (const [key, nested] of Object.entries(value)) {
-      Object.defineProperty(copy, key, {
-        value: cloneAndFreeze(nested),
-        enumerable: true
-      });
-    }
-    return Object.freeze(copy);
-  }
-  return value;
-}
-
 export function validatePluginManifest(manifest) {
+  manifest = snapshotManifestValue(manifest);
   assertRecord(manifest, 'manifest');
   for (const key of Object.keys(manifest)) {
     if (!ROOT_FIELDS.has(key)) throw new TypeError(`manifest.${key} is not supported`);
@@ -153,7 +217,8 @@ export function validatePluginManifest(manifest) {
   }
   assertText(manifest.id, 'manifest.id', IDENTIFIER);
   assertText(manifest.provider, 'manifest.provider', IDENTIFIER);
-  assertText(manifest.version, 'manifest.version', SEMVER);
+  assertText(manifest.version, 'manifest.version');
+  assertSemver(manifest.version, 'manifest.version');
   assertText(manifest.category, 'manifest.category', IDENTIFIER);
 
   assertRecord(manifest.authentication, 'manifest.authentication');
@@ -203,7 +268,7 @@ export function validatePluginManifest(manifest) {
     throw new TypeError('manifest.auditRequirements.redactsCredentials must be true');
   }
 
-  return cloneAndFreeze(manifest);
+  return manifest;
 }
 
 export function createPluginRegistry(manifests = []) {

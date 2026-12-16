@@ -85,6 +85,15 @@ describe('plugin manifest registry', () => {
       () => validatePluginManifest({ ...manifest(), version: 'latest' }),
       /manifest.version is invalid/
     );
+    for (const version of ['1.2.3-', '1.2.3+', '1.2.3-01']) {
+      assert.throws(
+        () => validatePluginManifest({ ...manifest(), version }),
+        /manifest.version is invalid/
+      );
+    }
+    assert.doesNotThrow(
+      () => validatePluginManifest({ ...manifest(), version: '1.2.3-rc.1+build.007' })
+    );
     assert.throws(
       () => validatePluginManifest({ ...manifest(), permissions: ['resource:read', 'resource:read'] }),
       /manifest.permissions contains duplicate values/
@@ -134,6 +143,21 @@ describe('plugin manifest registry', () => {
     assert.equal(registry.get('demo.connector').id, 'demo.connector');
     assert.equal(registry.get('missing'), null);
     assert.throws(() => { listed[0].id = 'changed'; }, TypeError);
+  });
+
+  it('rejects getters without invoking them', () => {
+    let getterCalls = 0;
+    const unsafe = manifest();
+    Object.defineProperty(unsafe, 'id', {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return 'demo.connector';
+      }
+    });
+
+    assert.throws(() => validatePluginManifest(unsafe), /manifest.id must be an enumerable data property/);
+    assert.equal(getterCalls, 0);
   });
 
   it('starts with an empty registry when no manifests are configured', () => {
