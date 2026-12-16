@@ -17,7 +17,7 @@ npm test
 npm start
 ```
 
-The API listens on `http://localhost:3000` by default. Check
+The API binds to `127.0.0.1:3000` by default. Check
 `GET /v1/health` for process liveness. `PORT` and `HOST` can be set to override
 the default bind configuration. The health endpoint does not imply that
 external dependencies are available.
@@ -27,6 +27,9 @@ provisioned PostgreSQL connection URL and run `npm run db:migrate`. See
 `DATABASE.md` for migration behavior. Set `DATABASE_URL` before starting the
 service to enable authentication and project routes; without it those routes
 return `503`.
+Non-loopback auth and project requests require TLS. When using a TLS-terminating
+proxy, set `TRUSTED_PROXY_ADDRESSES` to its exact peer IP address(es); do not
+trust forwarded protocol headers from arbitrary clients.
 
 The HTTP and schema integration tests require `TEST_DATABASE_URL` to point to
 a disposable PostgreSQL database before running `npm test`. Without that

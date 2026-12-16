@@ -5,6 +5,8 @@
 - Implement registration, login, revocable hashed sessions, authenticated
   profile reads, and membership/role-protected project APIs with transactional
   audit events.
+- Bind the API to loopback by default and require explicitly trusted
+  TLS-terminating proxies for non-loopback authentication and project traffic.
 - Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded
   migration runner, verified against temporary PostgreSQL 17.
 - Initialize a dependency-free Node.js service with a tested process health

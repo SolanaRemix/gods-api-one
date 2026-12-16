@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { createApiServer } from '../src/server.js';
+import { createApiServer, isSecureRequest } from '../src/server.js';
 
 describe('GET /v1/health', () => {
   let server;
@@ -12,6 +12,7 @@ describe('GET /v1/health', () => {
       server.once('error', reject);
       server.listen(0, '127.0.0.1', resolve);
     });
+
     baseUrl = `http://127.0.0.1:${server.address().port}`;
   });
 
@@ -33,6 +34,33 @@ describe('GET /v1/health', () => {
       status: 'ok',
       service: 'gods-api-one',
       apiVersion: 'v1'
+    });
+  });
+
+  describe('authentication transport security', () => {
+    it('allows loopback development requests but does not claim direct TLS support', () => {
+      assert.equal(isSecureRequest({
+        socket: { encrypted: true, remoteAddress: '203.0.113.8' },
+        headers: {}
+      }), false);
+      assert.equal(isSecureRequest({
+        socket: { encrypted: false, remoteAddress: '::ffff:127.0.0.1' },
+        headers: {}
+      }), true);
+    });
+
+    it('trusts forwarded HTTPS only from an explicitly configured proxy address', () => {
+      const request = {
+        socket: { encrypted: false, remoteAddress: '10.0.0.12' },
+        headers: { 'x-forwarded-proto': 'https' }
+      };
+
+      assert.equal(isSecureRequest(request), false);
+      assert.equal(isSecureRequest(request, ['10.0.0.12']), true);
+      assert.equal(isSecureRequest({
+        ...request,
+        headers: { 'x-forwarded-proto': 'http' }
+      }, ['10.0.0.12']), false);
     });
   });
 

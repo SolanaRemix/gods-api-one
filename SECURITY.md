@@ -16,13 +16,17 @@
 - Project creation and its audit event are committed in the same transaction.
 - Authentication and project routes return unavailable when no PostgreSQL
   connection is configured; they do not simulate success.
+- The server binds to loopback by default. Authentication and project routes
+  reject non-loopback plaintext requests; forwarded HTTPS is accepted only from
+  exact peer addresses in `TRUSTED_PROXY_ADDRESSES`.
 
 ## Limitations before production
 
 Email verification, password recovery, account lockout, authentication and API
-rate limiting, secure deployment TLS, and production database operations have
-not been implemented or verified. Do not expose the service publicly until
-HTTPS and appropriate rate limiting are configured. The service has not
+rate limiting, trusted ingress configuration, and production database
+operations have not been implemented or verified. The HTTP server does not
+terminate TLS. Do not expose the service publicly until HTTPS termination,
+proxy trust, and appropriate rate limiting are configured. The service has not
 received a production security audit.
 
 Credential vault, virtual API keys, provider integrations, and webhook

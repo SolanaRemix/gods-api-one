@@ -21,6 +21,18 @@ const AUTH_PATHS = new Map([
   ['/v1/auth/me', ['GET', 'me']]
 ]);
 
+function normalizeAddress(address) {
+  return address?.startsWith('::ffff:') ? address.slice(7) : address;
+}
+
+export function isSecureRequest(request, trustedProxyAddresses = []) {
+  const peer = normalizeAddress(request.socket.remoteAddress);
+  if (peer === '127.0.0.1' || peer === '::1') return true;
+
+  return trustedProxyAddresses.includes(peer) &&
+    request.headers['x-forwarded-proto']?.toLowerCase() === 'https';
+}
+
 function sendJson(response, status, body, headers = {}) {
   response.writeHead(status, {
     'cache-control': 'no-store',
@@ -66,7 +78,7 @@ function authUnavailable(response) {
   sendJson(response, 503, { error: 'authentication_unavailable' });
 }
 
-export function createApiServer({ pool = null } = {}) {
+export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}) {
   return createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? '/', 'http://localhost');
     const pathname = requestUrl.pathname;
@@ -83,6 +95,10 @@ export function createApiServer({ pool = null } = {}) {
     if (pathname === '/v1/projects') {
       if (!['GET', 'POST'].includes(request.method)) {
         sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'GET, POST' });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
         return;
       }
       if (!pool) {
@@ -124,6 +140,10 @@ export function createApiServer({ pool = null } = {}) {
       const [method, action] = authRoute;
       if (request.method !== method) {
         sendJson(response, 405, { error: 'method_not_allowed' }, { allow: method });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
         return;
       }
       if (!pool) {
@@ -177,7 +197,7 @@ export function createApiServer({ pool = null } = {}) {
 
 function start() {
   const port = Number(process.env.PORT ?? 3000);
-  const host = process.env.HOST ?? '0.0.0.0';
+  const host = process.env.HOST ?? '127.0.0.1';
 
   if (!Number.isInteger(port) || port < 0 || port > 65535 || host.length === 0) {
     throw new Error('PORT must be an integer from 0 to 65535 and HOST must not be empty');
@@ -186,7 +206,11 @@ function start() {
   const pool = process.env.DATABASE_URL
     ? new Pool({ connectionString: process.env.DATABASE_URL })
     : null;
-  const server = createApiServer({ pool });
+  const trustedProxyAddresses = (process.env.TRUSTED_PROXY_ADDRESSES ?? '')
+    .split(',')
+    .map((address) => normalizeAddress(address.trim()))
+    .filter(Boolean);
+  const server = createApiServer({ pool, trustedProxyAddresses });
   server.listen(port, host, () => {
     const address = server.address();
     process.stdout.write(`GODS API ONE listening on ${host}:${address.port}\n`);

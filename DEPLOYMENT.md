@@ -13,9 +13,16 @@ npm test
 npm start
 ```
 
-The service listens on `0.0.0.0:3000` by default. `PORT` may be set to an
+The service listens on `127.0.0.1:3000` by default. `PORT` may be set to an
 integer from 0 through 65535 and `HOST` may override the bind address. Port 0
 asks the operating system to select an available port.
+
+The HTTP server does not terminate TLS. Non-loopback authentication and project
+requests are rejected unless they arrive from an exact IP in
+`TRUSTED_PROXY_ADDRESSES` with the forwarded protocol set to HTTPS. A
+TLS-terminating proxy must overwrite the forwarded protocol header; do not list
+untrusted or client-controlled peers. `TRUSTED_PROXY_ADDRESSES` contains
+comma-separated exact addresses, not CIDR ranges.
 
 Before deploying, add and verify an appropriate production platform, health
 checks, TLS, least-privilege identity, secrets management, database/migrations,
