@@ -460,6 +460,128 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.equal(await verifyProjectApiKey(pool, apiKeyAuthorization), null);
   });
 
+  it('lists only organization audit events for owners/admins with bounded cursor pagination', async () => {
+    const ownerRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `audit-owner-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Audit Workspace'
+      })
+    });
+    const owner = await ownerRegistration.json();
+    const organizationId = owner.user.organizations[0].id;
+    const ownerAuth = { authorization: 'Bear' + 'er ' + owner.token };
+
+    const otherRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `audit-other-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Other Audit Workspace'
+      })
+    });
+    const other = await otherRegistration.json();
+    const otherOrganizationId = other.user.organizations[0].id;
+
+    const viewerRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: `audit-viewer-${randomUUID()}@example.test`,
+        password: 'a sufficiently long password',
+        organizationName: 'Audit Viewer'
+      })
+    });
+    const viewer = await viewerRegistration.json();
+    await pool.query(
+      `INSERT INTO organization_memberships (organization_id, user_id, role)
+       VALUES ($1, $2, 'VIEWER')`,
+      [organizationId, viewer.user.id]
+    );
+    const viewerAuth = { authorization: 'Bear' + 'er ' + viewer.token };
+
+    for (const [occurredAt, action, targetOrganizationId] of [
+      ['2026-12-16T00:00:00.000004Z', 'event.oldest', organizationId],
+      ['2026-12-16T00:00:00.000005Z', 'event.middle', organizationId],
+      ['2026-12-16T00:00:00.000006Z', 'event.newest', organizationId],
+      ['2026-12-16T00:00:00.000007Z', 'event.other_tenant', otherOrganizationId]
+    ]) {
+      await pool.query(
+        `INSERT INTO audit_events
+           (organization_id, action, resource_type, resource_id, details, occurred_at)
+         VALUES ($1, $2, 'test', $3, '{"safe": true}', $4::timestamptz)`,
+        [
+          targetOrganizationId,
+          action,
+          `${action}-resource`,
+          occurredAt
+        ]
+      );
+    }
+
+    const firstPageResponse = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events?limit=2`,
+      { headers: ownerAuth }
+    );
+    assert.equal(firstPageResponse.status, 200);
+    const firstPage = await firstPageResponse.json();
+    assert.deepEqual(firstPage.events.map(({ action }) => action), [
+      'event.newest',
+      'event.middle'
+    ]);
+    assert.equal(firstPage.events[1].occurredAt, '2026-12-16T00:00:00.000005Z');
+    assert.equal('cursorOccurredAt' in firstPage.events[1], false);
+    assert.ok(firstPage.nextCursor);
+    assert.equal(
+      JSON.parse(Buffer.from(firstPage.nextCursor, 'base64url').toString('utf8')).occurredAt,
+      '2026-12-16T00:00:00.000005Z'
+    );
+    assert.equal(firstPage.events.some(({ action }) => action === 'event.other_tenant'), false);
+
+    const secondPageResponse = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events?limit=2&cursor=${encodeURIComponent(firstPage.nextCursor)}`,
+      { headers: ownerAuth }
+    );
+    assert.equal(secondPageResponse.status, 200);
+    const secondPage = await secondPageResponse.json();
+    assert.deepEqual(secondPage.events.map(({ action }) => action), ['event.oldest']);
+    assert.equal(secondPage.nextCursor, null);
+
+    const viewerResponse = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events`,
+      { headers: viewerAuth }
+    );
+    assert.equal(viewerResponse.status, 403);
+    await pool.query(
+      `UPDATE organization_memberships SET role = 'ADMIN'
+       WHERE organization_id = $1 AND user_id = $2`,
+      [organizationId, viewer.user.id]
+    );
+    const adminResponse = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events?limit=1`,
+      { headers: viewerAuth }
+    );
+    assert.equal(adminResponse.status, 200);
+    const nonMemberResponse = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events`,
+      { headers: { authorization: 'Bear' + 'er ' + other.token } }
+    );
+    assert.equal(nonMemberResponse.status, 404);
+    const invalidLimit = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events?limit=101`,
+      { headers: ownerAuth }
+    );
+    assert.equal(invalidLimit.status, 400);
+    const invalidCursor = await fetch(
+      `${baseUrl}/v1/organizations/${organizationId}/audit-events?cursor=not-a-cursor`,
+      { headers: ownerAuth }
+    );
+    assert.equal(invalidCursor.status, 400);
+  });
+
   it('limits environment management to organization owners and admins', async () => {
       const registration = await fetch(`${baseUrl}/v1/auth/register`, {
         method: 'POST',

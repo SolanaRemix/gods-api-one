@@ -15,6 +15,8 @@
   TLS-terminating proxies for non-loopback authentication and project traffic.
 - Add PostgreSQL-backed login throttling with trusted-proxy client address
   handling and expiring hashed throttle buckets.
+- Add owner/admin organization-scoped audit event retrieval with cursor
+  pagination.
 - Add pull-request and push validation with PostgreSQL-backed tests and
   dependency auditing.
 - Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded

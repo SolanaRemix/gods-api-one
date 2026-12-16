@@ -65,6 +65,18 @@ Accepts JSON containing `organizationId` and `name`. `OWNER`, `ADMIN`, and
 forbidden`. Creation adds a `DEVELOPMENT` environment and a `project.create`
 audit event in the same transaction. Returns the new project with HTTP 201.
 
+## Organization audit events
+
+### `GET /v1/organizations/{organizationId}/audit-events`
+
+Requires organization membership with the `OWNER` or `ADMIN` role. Returns
+events in reverse chronological order, scoped to that organization. `limit`
+defaults to 50 and may be from 1 to 100. The opaque `cursor` returned when
+another page is available can be supplied to continue pagination. Invalid
+pagination values return `400 invalid_request`; non-members receive 404 and
+other member roles receive 403. Event timestamps are UTC strings with
+microsecond precision.
+
 ## Project environments
 
 ### `GET /v1/projects/{projectId}/environments`

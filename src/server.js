@@ -20,6 +20,7 @@ import {
   revokeProjectApiKey
 } from './api-keys.js';
 import { createProjectEnvironment, listProjectEnvironments } from './environments.js';
+import { listOrganizationAuditEvents } from './audit-events.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const AUTH_PATHS = new Map([
@@ -241,6 +242,46 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
           randomUUID()
         );
         sendJson(response, 201, { project });
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        sendJson(response, 500, { error: 'internal_error' });
+      }
+      return;
+    }
+
+    const auditEventsRoute = /^\/v1\/organizations\/([0-9a-f-]{36})\/audit-events$/i
+      .exec(pathname);
+    if (auditEventsRoute) {
+      const [, organizationId] = auditEventsRoute;
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
+        return;
+      }
+      if (!pool) {
+        authUnavailable(response);
+        return;
+      }
+
+      try {
+        const token = extractBearerToken(request.headers.authorization);
+        const user = await authenticate(pool, token);
+        const { events, nextCursor } = await listOrganizationAuditEvents(
+          pool,
+          user.id,
+          organizationId,
+          {
+            limit: requestUrl.searchParams.get('limit'),
+            cursor: requestUrl.searchParams.get('cursor')
+          }
+        );
+        sendJson(response, 200, { events, nextCursor });
       } catch (error) {
         if (error instanceof AuthError) {
           sendJson(response, error.status, { error: error.code });

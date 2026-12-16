@@ -19,6 +19,8 @@
   `OWNER`, `ADMIN`, or `DEVELOPER` role. Membership checks happen server-side;
   cross-tenant access is not authorized by caller-supplied IDs alone.
 - Project creation and its audit event are committed in the same transaction.
+- Organization audit events can be read only by owners and administrators;
+  reads are organization-scoped and use bounded pagination.
 - Project API keys are generated with cryptographic randomness, shown only at
   issuance, and stored as SHA-256 hashes. Listing exposes only a short prefix.
   Keys are restricted to a project/environment and a constrained permission
