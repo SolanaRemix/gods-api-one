@@ -2,15 +2,22 @@
 
 ## Current implementation
 
-The repository currently contains a small, dependency-free Node.js HTTP
-service. `src/server.js` exposes only `GET /v1/health`; unknown paths return
-404 and unsupported methods on that route return 405. The endpoint reports
-that the HTTP process is responding. It does not check a database, provider,
-worker, or other dependency.
+The repository contains a small Node.js HTTP service backed by PostgreSQL
+through `pg`. `src/server.js` exposes process health, authentication, and
+organization-scoped project routes. Authentication persists users and sessions
+through `src/auth.js`; project operations use the RBAC-aware domain service in
+`src/projects.js`. Database migrations are managed separately by
+`src/migrations.js`.
 
-There is no frontend, authentication, persistence, provider router, credential
-vault, background worker, or deployment definition yet. No production framework
-or cloud platform has been selected or integrated.
+Registration creates a user, an owner organization, and an opaque session in a
+single transaction. Passwords are hashed with Node.js `scrypt`; sessions are
+random opaque values whose SHA-256 digests are stored in the database. The
+project service checks organization membership for every read and role-based
+project creation, and records creation audit events transactionally.
+
+There is no frontend, email verification or recovery flow, credential vault,
+provider router, background worker, rate limiter, or deployment definition.
+No production framework or cloud platform has been selected or integrated.
 
 ## Target shape
 
@@ -27,8 +34,8 @@ when a concrete feature and its operational requirements are being implemented.
 
 ## Request boundaries
 
-For future protected routes, the intended sequence is: validate input, verify
-authentication, authorize organization/project scope server-side, invoke a
-domain service, persist required audit/usage events transactionally where
-possible, and return normalized responses. Never trust a tenant identifier
-solely because it was supplied by a client.
+Protected routes validate input, verify the opaque access token, authorize
+organization/project scope server-side, invoke a domain service, persist
+required audit events transactionally where possible, and return normalized
+responses. Never trust a tenant identifier solely because it was supplied by
+a client.

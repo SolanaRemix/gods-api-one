@@ -1,32 +1,32 @@
 # Security
 
-## Current security boundary
+## Implemented controls
 
-The only HTTP route currently implemented is a read-only health endpoint. The
-service has no HTTP authentication or authorization. A PostgreSQL migration
-defines identity, organization, membership, project, hashed-session-token, and
-audit-event storage, but the application does not yet read or write these
-records. Do not add tenant-owned or secret-bearing HTTP operations until
-authentication and server-side authorization are implemented and tested.
+- Passwords use salted Node.js `scrypt` hashes; plaintext passwords are never
+  stored or returned.
+- Sessions use 32-byte cryptographically random tokens. Only SHA-256 token
+  digests are stored; sessions expire after 30 days and can be individually
+  revoked.
+- Login failures do not distinguish unknown accounts from incorrect
+  passwords. Request JSON is limited to 16 KiB, and error responses do not
+  include database diagnostics.
+- Project reads require organization membership. Project creation requires the
+  `OWNER`, `ADMIN`, or `DEVELOPER` role. Membership checks happen server-side;
+  cross-tenant access is not authorized by caller-supplied IDs alone.
+- Project creation and its audit event are committed in the same transaction.
+- Authentication and project routes return unavailable when no PostgreSQL
+  connection is configured; they do not simulate success.
 
-Session storage accepts only 32-byte token hashes; the database does not issue
-tokens, hash passwords, authenticate users, or enforce application-level RBAC.
-Those are responsibilities of future application services.
+## Limitations before production
 
-## Required controls before protected features
+Email verification, password recovery, account lockout, authentication and API
+rate limiting, secure deployment TLS, and production database operations have
+not been implemented or verified. Do not expose the service publicly until
+HTTPS and appropriate rate limiting are configured. The service has not
+received a production security audit.
 
-- Authenticate requests and enforce server-side organization/project RBAC.
-- Keep virtual GODS API keys distinct from upstream credentials; store only
-  appropriate one-way hashes for virtual keys and encrypted provider secrets.
-- Use envelope encryption with an approved key-management service for
-  production credentials; never log secrets or include them in errors.
-- Validate inputs and bound request sizes, timeouts, and rates.
-- Restrict outbound provider destinations to documented, trusted endpoints;
-  prevent arbitrary URL forwarding and SSRF.
-- Verify webhook signatures and process events idempotently.
-- Audit privileged credential, access, and billing operations without logging
-  secret values or sensitive request bodies.
-- Review dependencies and configuration before deployment; use least privilege.
+Credential vault, virtual API keys, provider integrations, and webhook
+verification are also not implemented. Future secret-bearing operations must
+use envelope encryption and must not log secrets or include them in errors.
 
-No production security audit has been performed. Do not treat this document as
-an attestation.
+This document is not a security attestation.

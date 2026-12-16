@@ -1,8 +1,9 @@
 # GODS API ONE
 
 GODS API ONE is being developed as a universal API control plane. The
-repository currently contains a minimal Node.js service with a process health
-endpoint; provider integrations, authentication, persistence, billing, and the
+repository currently contains a Node.js HTTP service with a health endpoint,
+PostgreSQL-backed authentication and sessions, and organization-scoped project
+operations. Provider integrations, credential storage, billing, and the
 dashboard are not implemented.
 
 ## Requirements
@@ -23,7 +24,9 @@ external dependencies are available.
 
 To apply the versioned PostgreSQL schema migration, set `DATABASE_URL` to a
 provisioned PostgreSQL connection URL and run `npm run db:migrate`. See
-`DATABASE.md` for migration behavior and the current database limitations.
+`DATABASE.md` for migration behavior. Set `DATABASE_URL` before starting the
+service to enable authentication and project routes; without it those routes
+return `503`.
 
 See [implementation status](IMPLEMENTATION_STATUS.md) for current scope and
 [acceptance evidence](ACCEPTANCE_EVIDENCE.md) for test evidence.

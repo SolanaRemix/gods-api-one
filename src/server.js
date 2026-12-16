@@ -1,35 +1,177 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { Pool } from 'pg';
+import {
+  authenticate,
+  AuthError,
+  extractBearerToken,
+  login,
+  register,
+  revokeSession
+} from './auth.js';
+import { createProject, listProjects } from './projects.js';
 
-export function createApiServer() {
-  return createServer((request, response) => {
-    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+const MAX_BODY_BYTES = 16 * 1024;
+const AUTH_PATHS = new Map([
+  ['/v1/auth/register', ['POST', 'register']],
+  ['/v1/auth/login', ['POST', 'login']],
+  ['/v1/auth/logout', ['POST', 'logout']],
+  ['/v1/auth/me', ['GET', 'me']]
+]);
 
-    if (pathname !== '/v1/health') {
-      response.writeHead(404, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ error: 'not_found' }));
-      return;
+function sendJson(response, status, body, headers = {}) {
+  response.writeHead(status, {
+    'cache-control': 'no-store',
+    'content-type': 'application/json',
+    ...headers
+  });
+  response.end(JSON.stringify(body));
+}
+
+async function readJsonBody(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? '')) {
+    throw new AuthError('unsupported_media_type', 415);
+  }
+  const contentLength = Number(request.headers['content-length'] ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    throw new AuthError('request_too_large', 413);
+  }
+  const chunks = [];
+  let size = 0;
+  let tooLarge = false;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      tooLarge = true;
+      chunks.length = 0;
+    } else if (!tooLarge) {
+      chunks.push(chunk);
     }
+  }
+  if (tooLarge) throw new AuthError('request_too_large', 413);
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!body || Array.isArray(body) || typeof body !== 'object') {
+      throw new Error('Invalid JSON object');
+    }
+    return body;
+  } catch {
+    throw new AuthError('invalid_request', 400);
+  }
+}
 
-    if (request.method !== 'GET') {
-      response.writeHead(405, {
-        allow: 'GET',
-        'content-type': 'application/json'
+function authUnavailable(response) {
+  sendJson(response, 503, { error: 'authentication_unavailable' });
+}
+
+export function createApiServer({ pool = null } = {}) {
+  return createServer(async (request, response) => {
+    const requestUrl = new URL(request.url ?? '/', 'http://localhost');
+    const pathname = requestUrl.pathname;
+
+    if (pathname === '/v1/health' && request.method === 'GET') {
+      sendJson(response, 200, {
+        status: 'ok',
+        service: 'gods-api-one',
+        apiVersion: 'v1'
       });
-      response.end(JSON.stringify({ error: 'method_not_allowed' }));
       return;
     }
 
-    response.writeHead(200, {
-      'cache-control': 'no-store',
-      'content-type': 'application/json'
-    });
-    response.end(JSON.stringify({
-      status: 'ok',
-      service: 'gods-api-one',
-      apiVersion: 'v1'
-    }));
+    if (pathname === '/v1/projects') {
+      if (!['GET', 'POST'].includes(request.method)) {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'GET, POST' });
+        return;
+      }
+      if (!pool) {
+        authUnavailable(response);
+        return;
+      }
+
+      try {
+        const token = extractBearerToken(request.headers.authorization);
+        const user = await authenticate(pool, token);
+        if (request.method === 'GET') {
+          const projects = await listProjects(
+            pool,
+            user.id,
+            requestUrl.searchParams.get('organizationId')
+          );
+          sendJson(response, 200, { projects });
+          return;
+        }
+        const project = await createProject(
+          pool,
+          user.id,
+          await readJsonBody(request),
+          randomUUID()
+        );
+        sendJson(response, 201, { project });
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        sendJson(response, 500, { error: 'internal_error' });
+      }
+      return;
+    }
+
+    const authRoute = AUTH_PATHS.get(pathname);
+    if (authRoute) {
+      const [method, action] = authRoute;
+      if (request.method !== method) {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: method });
+        return;
+      }
+      if (!pool) {
+        authUnavailable(response);
+        return;
+      }
+
+      try {
+        if (action === 'register') {
+          const result = await register(pool, await readJsonBody(request));
+          sendJson(response, 201, result);
+          return;
+        }
+        if (action === 'login') {
+          const result = await login(pool, await readJsonBody(request));
+          sendJson(response, 200, result);
+          return;
+        }
+
+        const token = extractBearerToken(request.headers.authorization);
+        if (action === 'logout') {
+          await revokeSession(pool, token);
+          response.writeHead(204, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+
+        sendJson(response, 200, { user: await authenticate(pool, token) });
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        if (error.code === '23505' || error.code?.startsWith('08')) {
+          sendJson(response, 503, { error: 'authentication_unavailable' });
+          return;
+        }
+        sendJson(response, 500, { error: 'internal_error' });
+      }
+      return;
+    }
+
+    if (pathname === '/v1/health') {
+      sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
+      return;
+    }
+
+    sendJson(response, 404, { error: 'not_found' });
   });
 }
 
@@ -41,11 +183,15 @@ function start() {
     throw new Error('PORT must be an integer from 0 to 65535 and HOST must not be empty');
   }
 
-  const server = createApiServer();
+  const pool = process.env.DATABASE_URL
+    ? new Pool({ connectionString: process.env.DATABASE_URL })
+    : null;
+  const server = createApiServer({ pool });
   server.listen(port, host, () => {
     const address = server.address();
     process.stdout.write(`GODS API ONE listening on ${host}:${address.port}\n`);
   });
+  server.on('close', () => pool?.end());
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

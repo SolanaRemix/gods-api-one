@@ -2,9 +2,11 @@
 
 | Feature | Implementation | Test command | Result | External verification | Limitations |
 | --- | --- | --- | --- | --- | --- |
-| API process health response | `src/server.js` | `npm test` | Pass, 3/3 tests (2026-12-16) | None | Does not probe dependencies |
-| Unknown route and method handling | `src/server.js` | `npm test` | Pass, 3/3 tests (2026-12-16) | None | Only one route is implemented |
-| Identity and tenant schema migration | `migrations/001_identity_tenant_core.sql`, `src/migrations.js` | `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:<ephemeral-port>/postgres npm test` | Pass, 8/8 tests (2026-12-16); migration CLI also succeeded twice | Temporary local PostgreSQL 17 container only | Does not implement app authentication or tenant authorization; no application database configured |
+| API process health response | `src/server.js` | `npm test` | Pass, 4 HTTP tests in the suite (2026-12-16) | None | Does not probe dependencies |
+| Unknown route and method handling | `src/server.js` | `npm test` | Pass, 4 HTTP tests in the suite (2026-12-16) | None | Other product routes are listed below |
+| Identity and tenant schema migration | `migrations/001_identity_tenant_core.sql`, `src/migrations.js` | `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:<ephemeral-port>/postgres npm test` | Pass, migration tests (2026-12-16); migration CLI also succeeded twice | Temporary local PostgreSQL 17 container only | No production database configured |
+| Registration, login, and session lifecycle | `src/auth.js`, `src/server.js` | `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:<ephemeral-port>/postgres npm test` | Pass, PostgreSQL-backed HTTP tests (2026-12-16) | Temporary local PostgreSQL 17 container only | No email verification/recovery or distributed abuse controls |
+| Organization-scoped project RBAC and audit | `src/projects.js`, `src/server.js` | `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:<ephemeral-port>/postgres npm test` | Pass, role/member boundary and audit tests (2026-12-16) | Temporary local PostgreSQL 17 container only | No production database or deployment |
 
 Update this table with the actual command, result, date, and any external
 evidence when implementing additional features. Do not mark an external

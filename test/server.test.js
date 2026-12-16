@@ -50,4 +50,19 @@ describe('GET /v1/health', () => {
     assert.equal(response.headers.get('allow'), 'GET');
     assert.deepEqual(await response.json(), { error: 'method_not_allowed' });
   });
+
+  it('does not simulate authentication when no database is configured', async () => {
+    const response = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'unavailable@example.test',
+        password: 'a sufficiently long password',
+        organizationName: 'Unavailable'
+      })
+    });
+
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'authentication_unavailable' });
+  });
 });

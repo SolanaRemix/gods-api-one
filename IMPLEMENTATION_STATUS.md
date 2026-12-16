@@ -6,11 +6,12 @@ integration or production deployment.
 
 | Area | Status | Evidence / limitation |
 | --- | --- | --- |
-| Node.js service foundation | TESTED | `src/server.js`; `npm test`; only the health route exists |
+| Node.js service foundation | TESTED | `src/server.js`; `npm test`; health, auth, and project routes |
 | Health endpoint | TESTED | Local HTTP contract tests; process health only |
-| Identity and tenant schema | TESTED | `migrations/001_identity_tenant_core.sql`; constraints tested on temporary PostgreSQL 17; no auth routes or RBAC service |
-| Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no application database configured |
-| Authentication, sessions, RBAC | PLANNED | Session storage schema exists; token issuance, password verification, email workflows, and authorization are not implemented |
+| Identity and tenant schema | TESTED | `migrations/001_identity_tenant_core.sql`; constraints tested on temporary PostgreSQL 17 |
+| Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no production database configured |
+| Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout; scrypt passwords and hashed, revocable 30-day sessions; email workflows and abuse controls absent |
+| Organization/project RBAC | TESTED | `src/projects.js`; membership-checked reads, role-checked creation, default development environment, transactional audit event; PostgreSQL-backed tests |
 | Credential vault and virtual API keys | PLANNED | No credential or key storage |
 | AI gateway and provider adapters | PLANNED | No upstream provider integration |
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |
