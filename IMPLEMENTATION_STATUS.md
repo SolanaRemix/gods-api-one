@@ -8,8 +8,9 @@ integration or production deployment.
 | --- | --- | --- |
 | Node.js service foundation | TESTED | `src/server.js`; `npm test`; only the health route exists |
 | Health endpoint | TESTED | Local HTTP contract tests; process health only |
-| Identity, sessions, RBAC, tenants | PLANNED | No implementation |
-| Database and migrations | PLANNED | No database configured |
+| Identity and tenant schema | TESTED | Versioned PostgreSQL migration; schema constraints tested on temporary PostgreSQL 17; no auth routes or RBAC service |
+| Database migration runner | TESTED | `npm run db:migrate`; advisory lock, transaction, checksum, PostgreSQL 17 tests; no application database configured |
+| Authentication, sessions, RBAC | PLANNED | Session storage schema exists; token issuance, password verification, email workflows, and authorization are not implemented |
 | Credential vault and virtual API keys | PLANNED | No credential or key storage |
 | AI gateway and provider adapters | PLANNED | No upstream provider integration |
 | Google Cloud integrations | PLANNED | No OAuth or Google API integration |

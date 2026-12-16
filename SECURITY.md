@@ -2,10 +2,16 @@
 
 ## Current security boundary
 
-The only route currently implemented is a read-only health endpoint. It returns
-no credentials or tenant data. The service has no authentication, authorization,
-database, or secrets integration; do not add tenant-owned or secret-bearing
-operations until those controls are designed and tested.
+The only HTTP route currently implemented is a read-only health endpoint. The
+service has no HTTP authentication or authorization. A PostgreSQL migration
+defines identity, organization, membership, project, hashed-session-token, and
+audit-event storage, but the application does not yet read or write these
+records. Do not add tenant-owned or secret-bearing HTTP operations until
+authentication and server-side authorization are implemented and tested.
+
+Session storage accepts only 32-byte token hashes; the database does not issue
+tokens, hash passwords, authenticate users, or enforce application-level RBAC.
+Those are responsibilities of future application services.
 
 ## Required controls before protected features
 

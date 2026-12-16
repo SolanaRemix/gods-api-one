@@ -21,5 +21,9 @@ The API listens on `http://localhost:3000` by default. Check
 the default bind configuration. The health endpoint does not imply that
 external dependencies are available.
 
+To apply the versioned PostgreSQL schema migration, set `DATABASE_URL` to a
+provisioned PostgreSQL connection URL and run `npm run db:migrate`. See
+`DATABASE.md` for migration behavior and the current database limitations.
+
 See [implementation status](IMPLEMENTATION_STATUS.md) for current scope and
 [acceptance evidence](ACCEPTANCE_EVIDENCE.md) for test evidence.
