@@ -1,0 +1,20 @@
+{
+  "name": "gods-api-one",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gods API One",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/auth.js && node --check src/projects.js && node --check src/api-keys.js && node --check src/environments.js && node --check src/audit-events.js && node --check src/api-rate-limit.js && node --check src/gateway-rate-limit.js && node --check src/plugin-registry.js && node --check src/migrations.js && node --check src/migrate.js && node --check sdk/node/client.js",
+    "db:migrate": "node src/migrate.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
