@@ -31,7 +31,8 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       '001_identity_tenant_core.sql',
       '002_project_api_keys.sql',
       '003_api_key_scopes.sql',
-      '004_api_key_environment_fk.sql'
+      '004_api_key_environment_fk.sql',
+      '005_deferred_api_key_environment_fk.sql'
     ]);
     assert.match(rows[0].checksum, /^[a-f0-9]{64}$/);
   });
@@ -54,6 +55,10 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       await copyFile(
         new URL('../migrations/004_api_key_environment_fk.sql', import.meta.url),
         join(directory, '004_api_key_environment_fk.sql')
+      );
+      await copyFile(
+        new URL('../migrations/005_deferred_api_key_environment_fk.sql', import.meta.url),
+        join(directory, '005_deferred_api_key_environment_fk.sql')
       );
       const changedSql = await readFile(join(directory, migrationName), 'utf8');
       await writeFile(join(directory, migrationName), `${changedSql}\n-- changed\n`);
@@ -127,6 +132,52 @@ describe('identity and tenant database migrations', { skip: !databaseUrl }, () =
       ),
       { code: '23503' }
     );
+  });
+
+  it('blocks deleting a referenced environment but allows cascading project deletion', async () => {
+    const userId = randomUUID();
+    const organizationId = randomUUID();
+    const projectId = randomUUID();
+
+    await pool.query('INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)', [
+      userId, `${userId}@example.test`, 'test-only-password-hash'
+    ]);
+    await pool.query('INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $3)', [
+      organizationId, 'Test organization', `org-${userId}`
+    ]);
+    await pool.query(
+      'INSERT INTO projects (id, organization_id, name) VALUES ($1, $2, $3)',
+      [projectId, organizationId, 'Cascade test project']
+    );
+    await pool.query(
+      `INSERT INTO project_environments (project_id, organization_id, environment)
+       VALUES ($1, $2, 'DEVELOPMENT')`,
+      [projectId, organizationId]
+    );
+    await pool.query(
+      `INSERT INTO project_api_keys
+         (organization_id, project_id, environment, name, token_hash, token_prefix, created_by_user_id)
+       VALUES ($1, $2, 'DEVELOPMENT', 'test key', $3, 'gods_test', $4)`,
+      [organizationId, projectId, randomBytes(32), userId]
+    );
+
+    await assert.rejects(
+      pool.query(
+        'DELETE FROM project_environments WHERE project_id = $1 AND environment = $2',
+        [projectId, 'DEVELOPMENT']
+      ),
+      { code: '23503' }
+    );
+
+    await pool.query('DELETE FROM projects WHERE id = $1', [projectId]);
+    const { rows } = await pool.query(
+      `SELECT
+         (SELECT count(*) FROM projects WHERE id = $1) AS projects,
+         (SELECT count(*) FROM project_environments WHERE project_id = $1) AS environments,
+         (SELECT count(*) FROM project_api_keys WHERE project_id = $1) AS api_keys`,
+      [projectId]
+    );
+    assert.deepEqual(rows[0], { projects: '0', environments: '0', api_keys: '0' });
   });
 
   it('requires stored session tokens to be hashed with SHA-256 length', async () => {

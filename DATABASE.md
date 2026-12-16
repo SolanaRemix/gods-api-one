@@ -16,7 +16,9 @@ The third migration, `migrations/003_api_key_scopes.sql`, adds nonempty,
 constrained permission scopes.
 The fourth migration adds a foreign key from each API key's project/environment
 pair to an existing project environment, preventing dangling environment-bound
-keys.
+keys. The fifth migration defers that constraint until transaction commit so
+individual referenced environments cannot be deleted while whole-project
+cascades still remove both dependent records.
 
 Run migrations against an explicitly provisioned PostgreSQL database by
 setting `DATABASE_URL` to its PostgreSQL connection URL and running:
