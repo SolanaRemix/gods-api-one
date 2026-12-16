@@ -24,6 +24,10 @@ function validateCredentials(email, password) {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
     throw new AuthError('invalid_request', 400);
   }
+  validatePassword(password);
+}
+
+function validatePassword(password) {
   if (typeof password !== 'string' || Buffer.byteLength(password, 'utf8') < PASSWORD_MIN_LENGTH ||
       Buffer.byteLength(password, 'utf8') > 1024) {
     throw new AuthError('invalid_request', 400);
@@ -244,22 +248,23 @@ export async function login(pool, { email, password }, clientAddress = 'unknown'
   const retryAfterSeconds = await checkLoginRateLimit(pool, normalizedEmail, clientAddress);
   if (retryAfterSeconds) throw new AuthError('rate_limited', 429, retryAfterSeconds);
 
-  const { rows } = await pool.query(
-    'SELECT id, email, email_verified_at, password_hash FROM users WHERE email = $1',
-    [normalizedEmail]
-  );
-  const user = rows[0];
-  if (!user) {
-    await derivePassword(password, Buffer.alloc(16));
-    throw new AuthError('invalid_credentials', 401);
-  }
-  if (!await passwordMatches(password, user.password_hash)) {
-    throw new AuthError('invalid_credentials', 401);
-  }
-
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT id, email, email_verified_at, password_hash
+       FROM users WHERE email = $1 FOR UPDATE`,
+      [normalizedEmail]
+    );
+    const user = rows[0];
+    if (!user) {
+      await derivePassword(password, Buffer.alloc(16));
+      throw new AuthError('invalid_credentials', 401);
+    }
+    if (!await passwordMatches(password, user.password_hash)) {
+      throw new AuthError('invalid_credentials', 401);
+    }
+
     const session = await createSession(client, user.id);
     const memberships = await client.query(
       `SELECT o.id AS organization_id, o.name, o.slug, m.role
@@ -309,6 +314,81 @@ export async function revokeSession(pool, token) {
     [tokenDigest(token)]
   );
   if (rowCount === 0) throw new AuthError('unauthorized', 401);
+}
+
+export async function changePassword(pool, token, { currentPassword, newPassword }, requestId) {
+  validatePassword(currentPassword);
+  validatePassword(newPassword);
+  const tokenHash = tokenDigest(token);
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    const { rows: sessionOwners } = await client.query(
+      `SELECT user_id
+       FROM auth_sessions
+       WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()`,
+      [tokenHash]
+    );
+    if (!sessionOwners[0]) throw new AuthError('unauthorized', 401);
+
+    const { rows: users } = await client.query(
+      'SELECT id, password_hash FROM users WHERE id = $1 FOR UPDATE',
+      [sessionOwners[0].user_id]
+    );
+    if (!users[0]) throw new AuthError('unauthorized', 401);
+    const { rows: activeSessions } = await client.query(
+      `SELECT id
+       FROM auth_sessions
+       WHERE token_hash = $1 AND user_id = $2
+         AND revoked_at IS NULL AND expires_at > now()
+       FOR UPDATE`,
+      [tokenHash, users[0].id]
+    );
+    if (!activeSessions[0]) throw new AuthError('unauthorized', 401);
+    if (!await passwordMatches(currentPassword, users[0].password_hash)) {
+      throw new AuthError('invalid_credentials', 401);
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    await client.query(
+      'UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2',
+      [passwordHash, users[0].id]
+    );
+    await client.query(
+      `UPDATE auth_sessions
+       SET revoked_at = now()
+       WHERE user_id = $1 AND token_hash <> $2 AND revoked_at IS NULL`,
+      [users[0].id, tokenHash]
+    );
+
+    const { rows: memberships } = await client.query(
+      'SELECT organization_id FROM organization_memberships WHERE user_id = $1',
+      [users[0].id]
+    );
+    if (memberships.length === 0) {
+      await client.query(
+        `INSERT INTO audit_events (actor_user_id, action, resource_type, resource_id, request_id)
+         VALUES ($1, 'auth.password.change', 'user', $2, $3)`,
+        [users[0].id, users[0].id, requestId]
+      );
+    } else {
+      for (const { organization_id: organizationId } of memberships) {
+        await client.query(
+          `INSERT INTO audit_events
+             (organization_id, actor_user_id, action, resource_type, resource_id, request_id)
+           VALUES ($1, $2, 'auth.password.change', 'user', $3, $4)`,
+          [organizationId, users[0].id, users[0].id, requestId]
+        );
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export function extractBearerToken(header) {

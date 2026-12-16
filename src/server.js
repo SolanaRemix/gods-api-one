@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import {
   authenticate,
   AuthError,
+  changePassword,
   extractBearerToken,
   login,
   register,
@@ -26,6 +27,7 @@ const MAX_BODY_BYTES = 16 * 1024;
 const AUTH_PATHS = new Map([
   ['/v1/auth/register', ['POST', 'register']],
   ['/v1/auth/login', ['POST', 'login']],
+  ['/v1/auth/change-password', ['POST', 'changePassword']],
   ['/v1/auth/logout', ['POST', 'logout']],
   ['/v1/auth/me', ['GET', 'me']]
 ]);
@@ -327,6 +329,12 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
         const token = extractBearerToken(request.headers.authorization);
         if (action === 'logout') {
           await revokeSession(pool, token);
+          response.writeHead(204, { 'cache-control': 'no-store' });
+          response.end();
+          return;
+        }
+        if (action === 'changePassword') {
+          await changePassword(pool, token, await readJsonBody(request), randomUUID());
           response.writeHead(204, { 'cache-control': 'no-store' });
           response.end();
           return;

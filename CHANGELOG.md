@@ -17,6 +17,8 @@
   handling and expiring hashed throttle buckets.
 - Add owner/admin organization-scoped audit event retrieval with cursor
   pagination.
+- Add authenticated password changes with old-password verification,
+  revocation of other sessions, and audit events.
 - Add pull-request and push validation with PostgreSQL-backed tests and
   dependency auditing.
 - Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded

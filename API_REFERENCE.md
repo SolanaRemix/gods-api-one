@@ -37,6 +37,14 @@ and 120 per 15 minutes per client address. A throttled request returns
 pair-specific counter. Login through a trusted proxy without one validated
 forwarded client address returns `503 client_address_unavailable`.
 
+### `POST /v1/auth/change-password`
+
+Requires an authenticated session and JSON containing `currentPassword`
+and `newPassword` (both 12–1024 UTF-8 bytes). The current password must match.
+The password is replaced with a fresh scrypt hash, all other active sessions
+are revoked, and the calling session remains valid. Successful changes return
+HTTP 204 and create an audit event for each organization membership.
+
 ### `GET /v1/auth/me`
 
 Requires an `Authorization` header using the standard HTTP bearer-token scheme

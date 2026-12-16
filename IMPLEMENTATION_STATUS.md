@@ -10,7 +10,7 @@ integration or production deployment.
 | Health endpoint | TESTED | Local HTTP contract tests; process health only |
 | Identity and tenant schema | TESTED | `migrations/001_identity_tenant_core.sql`; constraints tested on temporary PostgreSQL 17 |
 | Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no production database configured |
-| Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout; scrypt passwords, hashed revocable 30-day sessions, non-loopback transport guard, and PostgreSQL-backed login throttles; email workflows and API-wide abuse controls absent |
+| Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout, authenticated password change, scrypt passwords, hashed revocable 30-day sessions, non-loopback transport guard, PostgreSQL-backed login throttles; email workflows and API-wide abuse controls absent |
 | Organization/project RBAC | TESTED | `src/projects.js`; membership-checked reads, role-checked creation, default development environment, transactional audit event; PostgreSQL-backed tests |
 | Audit event retrieval | TESTED | `src/audit-events.js`; owner/admin-only organization-scoped reads with bounded cursor pagination and PostgreSQL-backed role/tenant tests |
 | Project environment management | TESTED | `src/environments.js`; member-only listing, owner/admin creation, audit, and deferred key-bound foreign key blocking environment deletion but preserving project cascades |

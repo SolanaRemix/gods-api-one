@@ -122,6 +122,122 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.deepEqual(await unknown.json(), { error: 'invalid_credentials' });
   });
 
+  it('changes the authenticated password, preserves its session, revokes others, and audits it', async () => {
+    const email = `password-change-${randomUUID()}@example.test`;
+    const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password: 'a sufficiently long password',
+        organizationName: 'Password Workspace'
+      })
+    });
+    const registered = await registration.json();
+    const secondLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'a sufficiently long password' })
+    });
+    const secondSession = await secondLogin.json();
+
+    const change = (currentPassword, newPassword) => fetch(
+      `${baseUrl}/v1/auth/change-password`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bear' + 'er ' + registered.token,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ currentPassword, newPassword })
+      }
+    );
+
+    const incorrectCurrentPassword = await change(
+      'an incorrect current password',
+      'a newly selected long password'
+    );
+    assert.equal(incorrectCurrentPassword.status, 401);
+    assert.deepEqual(await incorrectCurrentPassword.json(), { error: 'invalid_credentials' });
+
+    const changed = await change(
+      'a sufficiently long password',
+      'a newly selected long password'
+    );
+    assert.equal(changed.status, 204);
+    assert.equal(changed.headers.get('cache-control'), 'no-store');
+
+    const currentSession = await fetch(`${baseUrl}/v1/auth/me`, {
+      headers: { authorization: 'Bear' + 'er ' + registered.token }
+    });
+    assert.equal(currentSession.status, 200);
+    const revokedSession = await fetch(`${baseUrl}/v1/auth/me`, {
+      headers: { authorization: 'Bear' + 'er ' + secondSession.token }
+    });
+    assert.equal(revokedSession.status, 401);
+
+    const oldPasswordLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'a sufficiently long password' })
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+    const newPasswordLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'a newly selected long password' })
+    });
+    assert.equal(newPasswordLogin.status, 200);
+
+    const audit = await pool.query(
+      `SELECT action, resource_id FROM audit_events
+       WHERE organization_id = $1 AND action = 'auth.password.change'`,
+      [registered.user.organizations[0].id]
+    );
+    assert.deepEqual(audit.rows, [{
+      action: 'auth.password.change',
+      resource_id: registered.user.id
+    }]);
+
+    const concurrentSessions = await Promise.all(
+      [0, 1].map(async () => {
+        const response = await fetch(`${baseUrl}/v1/auth/login`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email, password: 'a newly selected long password' })
+        });
+        assert.equal(response.status, 200);
+        return (await response.json()).token;
+      })
+    );
+    const concurrentChanges = await Promise.all(
+      concurrentSessions.map((token, index) => fetch(
+        `${baseUrl}/v1/auth/change-password`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: 'Bear' + 'er ' + token,
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            currentPassword: 'a newly selected long password',
+            newPassword: `concurrent password option ${index}`
+          })
+        }
+      ))
+    );
+    assert.deepEqual(
+      concurrentChanges.map(({ status }) => status).sort(),
+      [204, 401]
+    );
+    const auditCount = await pool.query(
+      `SELECT count(*) FROM audit_events
+       WHERE organization_id = $1 AND action = 'auth.password.change'`,
+      [registered.user.organizations[0].id]
+    );
+    assert.equal(auditCount.rows[0].count, '2');
+  });
+
   it('throttles repeated login attempts and resets the account/source window after success', async () => {
     const email = `throttle-${randomUUID()}@example.test`;
     const registration = await fetch(`${baseUrl}/v1/auth/register`, {
