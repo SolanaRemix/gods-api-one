@@ -713,6 +713,21 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     assert.equal('token_hash' in apiKeys[0], false);
 
     const apiKeyAuthorization = 'Bear' + 'er ' + apiKey.token;
+    const invocation = await fetch(`${baseUrl}/v1/gateway/invoke`, {
+      method: 'POST',
+      headers: { authorization: apiKeyAuthorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'not-configured', input: 'not forwarded' })
+    });
+    assert.equal(invocation.status, 501);
+    assert.deepEqual(await invocation.json(), { error: 'provider_not_configured' });
+    const missingKey = await fetch(`${baseUrl}/v1/gateway/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(missingKey.status, 401);
+    assert.deepEqual(await missingKey.json(), { error: 'invalid_api_key' });
+
     const verified = await verifyProjectApiKey(pool, apiKeyAuthorization);
     assert.equal(verified.keyId, apiKey.id);
     assert.equal(verified.projectId, project.id);
@@ -737,6 +752,12 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       [apiKey.id]
     );
     assert.equal(await verifyProjectApiKey(pool, apiKeyAuthorization), null);
+    const expiredInvocation = await fetch(`${baseUrl}/v1/gateway/invoke`, {
+      method: 'POST',
+      headers: { authorization: apiKeyAuthorization, 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(expiredInvocation.status, 401);
 
     const revoked = await fetch(`${baseUrl}/v1/projects/${project.id}/api-keys/${apiKey.id}`, {
       method: 'DELETE',
@@ -754,6 +775,12 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       'api_key.revoke'
     ]);
     assert.equal(await verifyProjectApiKey(pool, apiKeyAuthorization), null);
+    const revokedInvocation = await fetch(`${baseUrl}/v1/gateway/invoke`, {
+      method: 'POST',
+      headers: { authorization: apiKeyAuthorization, 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(revokedInvocation.status, 401);
   });
 
   it('lists only organization audit events for owners/admins with bounded cursor pagination', async () => {

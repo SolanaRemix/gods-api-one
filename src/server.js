@@ -18,7 +18,8 @@ import {
   createProjectApiKey,
   extractApiKey,
   listProjectApiKeys,
-  revokeProjectApiKey
+  revokeProjectApiKey,
+  verifyProjectApiKey
 } from './api-keys.js';
 import { createProjectEnvironment, listProjectEnvironments } from './environments.js';
 import { listOrganizationAuditEvents } from './audit-events.js';
@@ -132,6 +133,42 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
         service: 'gods-api-one',
         apiVersion: 'v1'
       });
+      return;
+    }
+
+    if (pathname === '/v1/gateway/invoke') {
+      if (request.method !== 'POST') {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'POST' });
+        return;
+      }
+      if (!isSecureRequest(request, trustedProxyAddresses)) {
+        sendJson(response, 403, { error: 'https_required' });
+        return;
+      }
+      if (!pool) {
+        sendJson(response, 503, { error: 'gateway_unavailable' });
+        return;
+      }
+
+      try {
+        const apiKey = await verifyProjectApiKey(pool, request.headers.authorization);
+        if (!apiKey) {
+          sendJson(response, 401, { error: 'invalid_api_key' });
+          return;
+        }
+        if (!apiKey.scopes.includes('gateway:invoke')) {
+          sendJson(response, 403, { error: 'insufficient_scope' });
+          return;
+        }
+        await readJsonBody(request);
+        sendJson(response, 501, { error: 'provider_not_configured' });
+      } catch (error) {
+        if (error instanceof AuthError) {
+          sendJson(response, error.status, { error: error.code });
+          return;
+        }
+        sendJson(response, 503, { error: 'gateway_unavailable' });
+      }
       return;
     }
 
