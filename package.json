@@ -1,0 +1,16 @@
+{
+  "name": "gods-api-one",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gods API One",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

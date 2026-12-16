@@ -1,2 +1,25 @@
-# gods-api-one
-Gods API One
+# GODS API ONE
+
+GODS API ONE is being developed as a universal API control plane. The
+repository currently contains a minimal Node.js service with a process health
+endpoint; provider integrations, authentication, persistence, billing, and the
+dashboard are not implemented.
+
+## Requirements
+
+- Node.js 22 or newer
+
+## Run locally
+
+```sh
+npm test
+npm start
+```
+
+The API listens on `http://localhost:3000` by default. Check
+`GET /v1/health` for process liveness. `PORT` and `HOST` can be set to override
+the default bind configuration. The health endpoint does not imply that
+external dependencies are available.
+
+See [implementation status](IMPLEMENTATION_STATUS.md) for current scope and
+[acceptance evidence](ACCEPTANCE_EVIDENCE.md) for test evidence.
