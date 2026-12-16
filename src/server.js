@@ -24,6 +24,7 @@ import { createProjectEnvironment, listProjectEnvironments } from './environment
 import { listOrganizationAuditEvents } from './audit-events.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
+const READINESS_QUERY_TIMEOUT_MS = 2000;
 const AUTH_PATHS = new Map([
   ['/v1/auth/register', ['POST', 'register']],
   ['/v1/auth/login', ['POST', 'login']],
@@ -106,6 +107,24 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
   return createServer(async (request, response) => {
     const requestUrl = new URL(request.url ?? '/', 'http://localhost');
     const pathname = requestUrl.pathname;
+
+    if (pathname === '/v1/ready') {
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
+        return;
+      }
+      if (!pool) {
+        sendJson(response, 503, { status: 'not_ready', error: 'dependency_unavailable' });
+        return;
+      }
+      try {
+        await pool.query({ text: 'SELECT 1', query_timeout: READINESS_QUERY_TIMEOUT_MS });
+        sendJson(response, 200, { status: 'ready' });
+      } catch {
+        sendJson(response, 503, { status: 'not_ready', error: 'dependency_unavailable' });
+      }
+      return;
+    }
 
     if (pathname === '/v1/health' && request.method === 'GET') {
       sendJson(response, 200, {
@@ -364,7 +383,7 @@ export function createApiServer({ pool = null, trustedProxyAddresses = [] } = {}
       return;
     }
 
-    if (pathname === '/v1/health') {
+    if (pathname === '/v1/health' || pathname === '/v1/ready') {
       sendJson(response, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
       return;
     }

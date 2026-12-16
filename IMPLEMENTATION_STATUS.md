@@ -7,7 +7,7 @@ integration or production deployment.
 | Area | Status | Evidence / limitation |
 | --- | --- | --- |
 | Node.js service foundation | TESTED | `src/server.js`; `npm test`; health, auth, and project routes |
-| Health endpoint | TESTED | Local HTTP contract tests; process health only |
+| Health and readiness endpoints | TESTED | Local HTTP tests verify process liveness, PostgreSQL readiness and unavailable behavior; no production probes configured |
 | Identity and tenant schema | TESTED | `migrations/001_identity_tenant_core.sql`; constraints tested on temporary PostgreSQL 17 |
 | Database migration runner | TESTED | `npm run db:migrate`; advisory lock, per-migration transaction, checksum drift checks, and PostgreSQL 17 tests; no production database configured |
 | Authentication and sessions | TESTED | `src/auth.js`; registration, login, current-user, logout, authenticated password change, scrypt passwords, hashed revocable 30-day sessions, non-loopback transport guard, PostgreSQL-backed login and registration throttles; email workflows and API-wide abuse controls absent |

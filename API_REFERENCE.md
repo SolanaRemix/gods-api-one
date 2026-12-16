@@ -2,12 +2,19 @@
 
 Base path: `/v1`. No public production base URL has been configured or verified.
 
-## Health
+## Health and readiness
 
 ### `GET /v1/health`
 
 Returns HTTP 200 with process liveness JSON and `Cache-Control: no-store`. It
 does not report database, worker, or provider health. Other methods return 405.
+
+### `GET /v1/ready`
+
+Returns HTTP 200 with `{ "status": "ready" }` only when PostgreSQL responds to
+a readiness query within two seconds. If the database is unconfigured or unavailable, returns
+HTTP 503 with `{ "status": "not_ready", "error": "dependency_unavailable" }`
+without exposing database diagnostics. Other methods return 405.
 
 ## Authentication
 

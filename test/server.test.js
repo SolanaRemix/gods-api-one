@@ -37,6 +37,45 @@ describe('GET /v1/health', () => {
     });
   });
 
+  it('reports database readiness separately from process health', async () => {
+    const response = await fetch(`${baseUrl}/v1/ready`);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), {
+      status: 'not_ready',
+      error: 'dependency_unavailable'
+    });
+
+    let readinessQuery;
+    const failingServer = createApiServer({
+      pool: {
+        query: async (query) => {
+          readinessQuery = query;
+          throw new Error('private database diagnostic');
+        }
+      }
+    });
+    await new Promise((resolve, reject) => {
+      failingServer.once('error', reject);
+      failingServer.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      const failedDependency = await fetch(
+        `http://127.0.0.1:${failingServer.address().port}/v1/ready`
+      );
+      assert.equal(failedDependency.status, 503);
+      assert.deepEqual(await failedDependency.json(), {
+        status: 'not_ready',
+        error: 'dependency_unavailable'
+      });
+      assert.deepEqual(readinessQuery, { text: 'SELECT 1', query_timeout: 2000 });
+    } finally {
+      await new Promise((resolve, reject) => {
+        failingServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
   describe('authentication transport security', () => {
     it('allows loopback development requests but does not claim direct TLS support', () => {
       assert.equal(isSecureRequest({
@@ -95,11 +134,13 @@ describe('GET /v1/health', () => {
     assert.deepEqual(await response.json(), { error: 'not_found' });
   });
 
-  it('rejects methods other than GET on the health path', async () => {
+  it('rejects methods other than GET on health and readiness paths', async () => {
     const response = await fetch(`${baseUrl}/v1/health`, { method: 'POST' });
-
     assert.equal(response.status, 405);
     assert.equal(response.headers.get('allow'), 'GET');
+    const readiness = await fetch(`${baseUrl}/v1/ready`, { method: 'POST' });
+    assert.equal(readiness.status, 405);
+    assert.equal(readiness.headers.get('allow'), 'GET');
     assert.deepEqual(await response.json(), { error: 'method_not_allowed' });
   });
 

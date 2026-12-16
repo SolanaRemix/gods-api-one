@@ -16,6 +16,9 @@ npm start
 The service listens on `127.0.0.1:3000` by default. `PORT` may be set to an
 integer from 0 through 65535 and `HOST` may override the bind address. Port 0
 asks the operating system to select an available port.
+`GET /v1/health` reports process liveness; `GET /v1/ready` additionally
+requires PostgreSQL to answer within two seconds and can be used as a readiness
+probe.
 
 The HTTP server does not terminate TLS. Non-loopback authentication and project
 requests are rejected unless they arrive from an exact IP in

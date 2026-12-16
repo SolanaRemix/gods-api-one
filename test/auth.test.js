@@ -16,6 +16,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
   before(async () => {
     pool = new Pool({ connectionString: databaseUrl, max: 4 });
     await migrate(pool);
+    await pool.query('DELETE FROM auth_login_throttles');
     server = createApiServer({ pool });
     await new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -34,6 +35,10 @@ describe('authentication API', { skip: !databaseUrl }, () => {
   });
 
   it('registers a user, creates an owner organization, and stores only a session hash', async () => {
+    const readiness = await fetch(`${baseUrl}/v1/ready`);
+    assert.equal(readiness.status, 200);
+    assert.deepEqual(await readiness.json(), { status: 'ready' });
+
     const email = `auth-${randomUUID()}@example.test`;
     const response = await fetch(`${baseUrl}/v1/auth/register`, {
       method: 'POST',
@@ -385,7 +390,10 @@ describe('authentication API', { skip: !databaseUrl }, () => {
       await pool.query(
         `INSERT INTO auth_login_throttles
            (bucket_hash, attempts, window_started_at, expires_at)
-         VALUES ($1, 19, now(), now() + interval '15 minutes')`,
+         VALUES ($1, 19, now(), now() + interval '15 minutes')
+         ON CONFLICT (bucket_hash) DO UPDATE
+         SET attempts = 19, window_started_at = now(),
+             expires_at = now() + interval '15 minutes', blocked_until = NULL`,
         [bucketHash]
       );
       const attempt = (email, address = clientAddress) => fetch(registrationUrl, {
