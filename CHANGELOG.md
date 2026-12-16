@@ -10,6 +10,8 @@
   tracking, and audit.
 - Bind the API to loopback by default and require explicitly trusted
   TLS-terminating proxies for non-loopback authentication and project traffic.
+- Add pull-request and push validation with PostgreSQL-backed tests and
+  dependency auditing.
 - Add a PostgreSQL identity/tenant schema and transactional, checksum-guarded
   migration runner, verified against temporary PostgreSQL 17.
 - Initialize a dependency-free Node.js service with a tested process health
