@@ -73,10 +73,12 @@ export function getClientAddress(request, trustedProxyAddresses = []) {
 
 export function isSecureRequest(request, trustedProxyAddresses = []) {
   const peer = normalizeAddress(request.socket.remoteAddress);
+  if (trustedProxyAddresses.includes(peer)) {
+    return request.headers['x-forwarded-proto']?.toLowerCase() === 'https';
+  }
   if (peer === '127.0.0.1' || peer === '::1') return true;
 
-  return trustedProxyAddresses.includes(peer) &&
-    request.headers['x-forwarded-proto']?.toLowerCase() === 'https';
+  return false;
 }
 
 function sendJson(response, status, body, headers = {}) {
@@ -126,8 +128,10 @@ function authUnavailable(response) {
 
 function sendDatabaseUnavailable(response, error, errorCode = 'authentication_unavailable') {
   const code = error?.code;
-  if (typeof code !== 'string' ||
-      (!code.startsWith('08') && !DATABASE_UNAVAILABLE_CODES.has(code))) {
+  const droppedConnection = code == null && error?.message === 'Connection terminated unexpectedly';
+  const unavailableCode = typeof code === 'string' &&
+    (code.startsWith('08') || DATABASE_UNAVAILABLE_CODES.has(code));
+  if (!droppedConnection && !unavailableCode) {
     return false;
   }
   sendJson(response, 503, { error: errorCode });
@@ -185,8 +189,58 @@ export function createApiServer({
   if (!Number.isInteger(apiRequestLimit) || apiRequestLimit < 1) {
     throw new TypeError('apiRequestLimit must be a positive integer');
   }
+  let pendingReadiness = null;
+  async function checkReadiness() {
+    if (pendingReadiness) return pendingReadiness.result;
+    // Keep at most one queued acquisition after a timeout; release it if it arrives late.
+    const probe = {};
+    pendingReadiness = probe;
+    let client;
+    let timedOut = false;
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        if (client) {
+          client.release(true);
+          client = null;
+          if (pendingReadiness === probe) pendingReadiness = null;
+        }
+        resolve(false);
+      }, READINESS_QUERY_TIMEOUT_MS);
+    });
+    const work = (async () => {
+      let failed = false;
+      try {
+        const acquired = await pool.connect();
+        if (timedOut) {
+          acquired.release();
+          return false;
+        }
+        client = acquired;
+        await client.query({ text: 'SELECT 1', query_timeout: READINESS_QUERY_TIMEOUT_MS });
+        return true;
+      } catch {
+        failed = true;
+        return false;
+      } finally {
+        if (client) client.release(failed);
+        if (pendingReadiness === probe) pendingReadiness = null;
+      }
+    })();
+    probe.result = Promise.race([timeout, work]);
+    const result = await probe.result;
+    clearTimeout(timer);
+    return result;
+  }
   return createServer(async (request, response) => {
-    const requestUrl = new URL(request.url ?? '/', 'http://localhost');
+    let requestUrl;
+    try {
+      requestUrl = new URL(request.url ?? '/', 'http://localhost');
+    } catch {
+      sendJson(response, 400, { error: 'invalid_request' });
+      return;
+    }
     const pathname = requestUrl.pathname;
 
     if (pathname === '/v1/ready') {
@@ -198,10 +252,9 @@ export function createApiServer({
         sendJson(response, 503, { status: 'not_ready', error: 'dependency_unavailable' });
         return;
       }
-      try {
-        await pool.query({ text: 'SELECT 1', query_timeout: READINESS_QUERY_TIMEOUT_MS });
+      if (await checkReadiness()) {
         sendJson(response, 200, { status: 'ready' });
-      } catch {
+      } else {
         sendJson(response, 503, { status: 'not_ready', error: 'dependency_unavailable' });
       }
       return;
@@ -606,6 +659,14 @@ export function createApiServer({
   });
 }
 
+export function createDatabasePool(connectionString) {
+  const pool = new Pool({ connectionString });
+  pool.on('error', () => {
+    process.stderr.write('Idle database connection error\n');
+  });
+  return pool;
+}
+
 function start() {
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? '127.0.0.1';
@@ -615,7 +676,7 @@ function start() {
   }
 
   const pool = process.env.DATABASE_URL
-    ? new Pool({ connectionString: process.env.DATABASE_URL })
+    ? createDatabasePool(process.env.DATABASE_URL)
     : null;
   const trustedProxyAddresses = (process.env.TRUSTED_PROXY_ADDRESSES ?? '')
     .split(',')

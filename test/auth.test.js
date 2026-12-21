@@ -39,6 +39,32 @@ describe('authentication API', { skip: !databaseUrl }, () => {
     await pool?.end();
   });
 
+  it('recovers readiness after an exhausted PostgreSQL pool releases its client', async () => {
+    const limitedPool = new Pool({ connectionString: databaseUrl, max: 1 });
+    const client = await limitedPool.connect();
+    const readinessServer = createApiServer({ pool: limitedPool });
+    await new Promise((resolve) => readinessServer.listen(0, '127.0.0.1', resolve));
+    let released = false;
+    try {
+      const url = `http://127.0.0.1:${readinessServer.address().port}/v1/ready`;
+      const start = Date.now();
+      assert.equal((await fetch(url)).status, 503);
+      assert.ok(Date.now() - start < 3000);
+      assert.equal(limitedPool.waitingCount, 1);
+      client.release();
+      released = true;
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(limitedPool.waitingCount, 0);
+      assert.equal((await fetch(url)).status, 200);
+    } finally {
+      if (!released) client.release();
+      await new Promise((resolve, reject) => {
+        readinessServer.close((error) => error ? reject(error) : resolve());
+      });
+      await limitedPool.end();
+    }
+  });
+
   it('registers a user, creates an owner organization, and stores only a session hash', async () => {
     const readiness = await fetch(`${baseUrl}/v1/ready`);
     assert.equal(readiness.status, 200);
@@ -551,6 +577,7 @@ describe('authentication API', { skip: !databaseUrl }, () => {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          'x-forwarded-proto': 'https',
           'x-forwarded-for': address
         },
         body: JSON.stringify({
